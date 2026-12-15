@@ -1,0 +1,18 @@
+{
+  "_aciklama": "Elle (formüllü Excel ile) hazırlanan referans: referans_teklif.xlsx. Tedarikçi teklifi DEĞİL, kaynaklı aralıklara dayalı tahmindir (14.12.2026).",
+  "Senaryo 1 - Küçük E-Ticaret Deposu": {
+    "capex_usd": 505939,
+    "annual_opex_usd": 462287,
+    "kaynak_notu": "referans_teklif.xlsx; fiyat kaynakları 'Kaynaklar' sayfasında; şarj/paketleme/reach truck/operatör fiyatları doğrulanamadı (varsayım)"
+  },
+  "Senaryo 2 - Orta Ölçekli Perakende Dağıtım": {
+    "capex_usd": 3578918,
+    "annual_opex_usd": 1760973,
+    "kaynak_notu": "referans_teklif.xlsx; fiyat kaynakları 'Kaynaklar' sayfasında; şarj/paketleme/reach truck/operatör fiyatları doğrulanamadı (varsayım)"
+  },
+  "Senaryo 3 - Palet Ağırlıklı Lojistik Merkezi": {
+    "capex_usd": 7446530,
+    "annual_opex_usd": 755734,
+    "kaynak_notu": "referans_teklif.xlsx; fiyat kaynakları 'Kaynaklar' sayfasında; şarj/paketleme/reach truck/operatör fiyatları doğrulanamadı (varsayım)"
+  }
+}

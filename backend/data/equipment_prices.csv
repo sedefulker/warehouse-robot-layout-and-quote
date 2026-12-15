@@ -1,0 +1,9 @@
+code,name,category,unit,unit_price_usd,annual_maintenance_rate,source_url,price_status
+RACK_STD,Selektif Palet Rafı (Palet Gözü),rack,pallet_position,85.0,0.03,https://ecseco.com/blog/how-much-does-pallet-racking-cost/,range_source
+CONV_BELT,Motorlu Rulo Konveyör Hattı (ekipman bedeli),conveyor,meter,1185.0,0.08,https://www.globalindustrial.com/c/material-handling/conveyors_accessories/powered_roller_conveyors,derived_from_listing
+AMR_LIGHT,Hafif Yük AMR (300 kg - Koli/Tote),amr,unit,26320.0,0.10,https://www.robotsinternational.com/KEENON-S300.htm,listing_verified
+AMR_HEAVY,Ağır Yük AMR (1000 kg - Palet),amr,unit,45000.0,0.10,https://www.cleverence.com/articles/business-blogs/cost-2026-warehouse-automation-4728/,range_source
+CHG_STN,Otomatik Hızlı Şarj İstasyonu,station,unit,3500.0,0.05,,unverified
+PACK_STN,Ergonomik Paketleme ve Barkod İstasyonu,station,unit,4200.0,0.04,,unverified
+FORKLIFT_MAN,Elektrikli Reach Truck / Forklift,forklift,unit,32000.0,0.12,,unverified
+TUSCORE_LIC,TusCore Filo Orkestrasyon Lisansı (Robot Başına Yıllık),software,robot_year,2400.0,0.00,,unverified
