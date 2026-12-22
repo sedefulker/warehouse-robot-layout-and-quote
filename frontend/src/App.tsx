@@ -47,6 +47,7 @@ const INITIAL_INPUT: WarehouseInput = {
   automation_level: "partial",
   budget_min_usd: null,
   budget_limit_usd: null,
+  fx_rate_try_per_usd: null,
   assumed_fields: [],
 };
 
@@ -787,6 +788,26 @@ export default function App() {
                     />
                   </div>
                 </div>
+
+                <div className="min-w-0">
+                  <label className="block font-bold text-slate-800 mb-1 truncate">Kur (1 $ = ? TL), elle girilir</label>
+                  <input
+                    type="number"
+                    step="0.01"
+                    placeholder="Opsiyonel, örn: 45.50"
+                    value={form.fx_rate_try_per_usd ?? ""}
+                    onChange={(e) =>
+                      setForm({
+                        ...form,
+                        fx_rate_try_per_usd: e.target.value === "" ? null : Number(e.target.value),
+                      })
+                    }
+                    className="w-full min-w-0 border border-slate-300 rounded-md px-2.5 py-1.5"
+                  />
+                  <p className="text-[10px] text-slate-500 mt-1">
+                    Girilirse işçilik asgari ücret bazlı TL ile hesaplanır ve tutarlar TL olarak da gösterilir.
+                  </p>
+                </div>
               </div>
 
               <button
@@ -832,6 +853,11 @@ export default function App() {
                   <p className="text-lg sm:text-xl font-bold text-slate-950 mt-1 truncate">
                     ${activeCosts.capex_usd.toLocaleString()}
                   </p>
+                  {quote.inputs.fx_rate_try_per_usd ? (
+                    <p className="text-[11px] text-slate-700 font-semibold mt-0.5 truncate">
+                      ≈ {Math.round(activeCosts.capex_usd * quote.inputs.fx_rate_try_per_usd).toLocaleString("tr-TR")} TL
+                    </p>
+                  ) : null}
                   <p className="text-[11px] text-slate-500 mt-1 truncate">
                     Hedef bant ±%20 (referansla doğrulanmadı): ${activeCosts.capex_min_usd.toLocaleString()} – ${activeCosts.capex_max_usd.toLocaleString()}
                   </p>
@@ -842,6 +868,11 @@ export default function App() {
                   <p className="text-lg sm:text-xl font-bold text-slate-950 mt-1 truncate">
                     ${activeCosts.annual_opex_usd.toLocaleString()}
                   </p>
+                  {quote.inputs.fx_rate_try_per_usd ? (
+                    <p className="text-[11px] text-slate-700 font-semibold mt-0.5 truncate">
+                      ≈ {Math.round(activeCosts.annual_opex_usd * quote.inputs.fx_rate_try_per_usd).toLocaleString("tr-TR")} TL / yıl
+                    </p>
+                  ) : null}
                   <p className="text-[11px] text-slate-500 mt-1 truncate">
                     Geri Dönüş: {activeCosts.roi_years ? `${activeCosts.roi_years} Yıl (Artımlı CAPEX)` : "Hesaplanmadı"}
                   </p>

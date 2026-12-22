@@ -19,6 +19,7 @@ export interface WarehouseInput {
   automation_level: AutomationLevel;
   budget_min_usd: number | null;
   budget_limit_usd: number | null;
+  fx_rate_try_per_usd?: number | null;
   target_aisle_count?: number | null;
   target_amr_count?: number | null;
   assumed_fields: string[];
@@ -42,6 +43,8 @@ export interface CostSummary {
   incremental_automation_capex_usd: number;
   annual_opex_usd: number;
   roi_years: number | null;
+  fx_rate_try_per_usd?: number | null;
+  labor_cost_basis?: string;
 }
 
 export interface ZoneBlock {
