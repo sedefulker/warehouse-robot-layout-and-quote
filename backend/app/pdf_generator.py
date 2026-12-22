@@ -207,6 +207,13 @@ def generate_quote_pdf(
         ("Tahmini Yıllık İşletme Gideri (OPEX):", f"${active_costs.annual_opex_usd:,.2f} / yıl"),
         ("Tahmini Geri Dönüş Süresi (ROI):", roi_text),
     ]
+    fx = getattr(active_costs, "fx_rate_try_per_usd", None)
+    if fx:
+        cost_rows.insert(1, ("Kur (elle girilen):", f"1 USD = {fx:,.2f} TL"))
+        cost_rows.insert(3, ("CAPEX (TL karşılığı):", f"{active_costs.capex_usd * fx:,.0f} TL"))
+        cost_rows.append(("OPEX (TL karşılığı):", f"{active_costs.annual_opex_usd * fx:,.0f} TL / yıl"))
+    if getattr(active_costs, "labor_cost_basis", ""):
+        cost_rows.append(("İşçilik varsayımı:", active_costs.labor_cost_basis))
     for label, val in cost_rows:
         pdf.set_font(pdf.font_family_name, "B", 9.5)
         pdf.cell(75, 6, pdf.txt(label))
