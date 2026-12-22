@@ -37,6 +37,10 @@ class WarehouseInput(BaseModel):
     automation_level: AutomationLevel = Field(default=AutomationLevel.PARTIAL)
     budget_min_usd: Optional[float] = Field(default=None, ge=0, description="Müşteri alt bütçe hedefi (USD)")
     budget_limit_usd: Optional[float] = Field(default=None, gt=0, description="Müşteri üst bütçe sınırı (USD)")
+    fx_rate_try_per_usd: Optional[float] = Field(
+        default=None, gt=0, le=1000,
+        description="Elle girilen kur (1 USD kaç TL). Girilirse işçilik TL bazlı hesaplanır ve tutarlar TL olarak da gösterilir.",
+    )
     target_aisle_count: Optional[int] = Field(default=None, ge=1, le=80, description="İstenen koridor sayısı (opsiyonel)")
     target_amr_count: Optional[int] = Field(default=None, ge=0, le=200, description="İstenen sabit AMR sayısı (opsiyonel)")
     assumed_fields: List[str] = Field(default_factory=list, description="Varsayılan atanan parametreler")
@@ -72,6 +76,8 @@ class CostSummary(BaseModel):
     incremental_automation_capex_usd: float
     annual_opex_usd: float
     roi_years: Optional[float] = None
+    fx_rate_try_per_usd: Optional[float] = None
+    labor_cost_basis: str = ""
 
 
 class ZoneBlock(BaseModel):

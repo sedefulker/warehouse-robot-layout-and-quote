@@ -28,7 +28,11 @@ TARGET_AMR_UTILIZATION = 0.78       # M/G/c kuyruk kararlılığı ve P95 <= 180
 
 # Finansal referans sabitleri
 ENGINEERING_INSTALL_RATE = 0.12     # Kurulum, saha haritalama ve devreye alma oranı
-ANNUAL_OPERATOR_COST_USD = 14500.0  # Vardiya başı yıllık operatör maliyeti (USD)
+ANNUAL_OPERATOR_COST_USD = 14500.0  # Kur girilmezse kullanılan yıllık operatör maliyeti (USD, kaynaksız varsayım)
+# Kur girilirse işçilik TL bazlı hesaplanır: 2026 asgari ücretin işveren maliyeti, "diğer sektörler",
+# 2 puan SGK indirimli, aylık 40.214,03 TL x 12. Kaynak: PwC Türkiye (26 Aralık 2025).
+# Bu bir TABAN değerdir; depo operatörleri çoğu zaman asgari ücretin üstünde kazanır.
+ANNUAL_OPERATOR_COST_TRY = 482568.36
 WORKING_DAYS_PER_YEAR = 300         # Yıllık aktif operasyon günü
 
 # Manuel (temel) operasyon verim varsayımları. Kaynaksız, kaba kabuller.
@@ -307,7 +311,14 @@ def calculate_sizing_and_cost(
         * ELECTRICITY_RATE_USD_KWH,
         2,
     )
-    annual_labor_usd = round(operators_per_shift * data.shifts_per_day * ANNUAL_OPERATOR_COST_USD, 2)
+    fx_rate = data.fx_rate_try_per_usd
+    operator_cost_usd = ANNUAL_OPERATOR_COST_TRY / fx_rate if fx_rate else ANNUAL_OPERATOR_COST_USD
+    labor_cost_basis = (
+        f"Operatör maliyeti: asgari ücret işveren maliyeti {ANNUAL_OPERATOR_COST_TRY:,.0f} TL/yıl, kur {fx_rate:g} TL/USD"
+        if fx_rate
+        else f"Operatör maliyeti: varsayım {ANNUAL_OPERATOR_COST_USD:,.0f} USD/yıl (kur girilmedi)"
+    )
+    annual_labor_usd = round(operators_per_shift * data.shifts_per_day * operator_cost_usd, 2)
     annual_opex_usd = round(
         annual_maintenance_cost + annual_software_cost + annual_energy_usd + annual_labor_usd,
         2,
@@ -318,7 +329,7 @@ def calculate_sizing_and_cost(
         manual_pickers_per_shift + manual_forklifts_per_shift + manual_packers_per_shift
     )
     baseline_manual_labor_usd = (
-        baseline_manual_operators * data.shifts_per_day * ANNUAL_OPERATOR_COST_USD
+        baseline_manual_operators * data.shifts_per_day * operator_cost_usd
     )
     forklift_unit_price = (
         catalog["FORKLIFT_MAN"]["unit_price_usd"] if "FORKLIFT_MAN" in catalog else 32000.0
@@ -352,6 +363,8 @@ def calculate_sizing_and_cost(
         incremental_automation_capex_usd=incremental_automation_capex,
         annual_opex_usd=annual_opex_usd,
         roi_years=roi_years,
+        fx_rate_try_per_usd=fx_rate,
+        labor_cost_basis=labor_cost_basis,
     )
 
     metrics = {

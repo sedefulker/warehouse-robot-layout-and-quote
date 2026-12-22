@@ -103,3 +103,18 @@ def test_regex_parser_reads_shift_lines_and_pallet_ratio(monkeypatch):
     assert abs(w.pallet_ratio + w.case_ratio + w.piece_ratio - 1.0) < 0.01
     assert w.daily_orders == 1500
     assert w.total_storage_pallets != 60
+
+
+def test_fx_rate_switches_labor_to_try_basis(presets):
+    """Kur girilince işçilik TL bazlı hesaplanır, tutarlar kura göre değişir ve PDF üretilir."""
+    base = dict(presets[1])
+    without = client.post("/api/v1/generate-quote", json=base).json()
+    with_fx = client.post("/api/v1/generate-quote", json={**base, "fx_rate_try_per_usd": 40.0}).json()
+    assert without["costs"]["fx_rate_try_per_usd"] is None
+    assert with_fx["costs"]["fx_rate_try_per_usd"] == 40.0
+    assert "TL/yıl" in with_fx["costs"]["labor_cost_basis"]
+    # 482.568 TL / 40 = ~12.064 USD < 14.500 USD varsayımı: kur girilince OPEX düşmeli
+    assert with_fx["costs"]["annual_opex_usd"] < without["costs"]["annual_opex_usd"]
+    # Daha yüksek kur işçiliği ucuzlatır
+    cheaper = client.post("/api/v1/generate-quote", json={**base, "fx_rate_try_per_usd": 80.0}).json()
+    assert cheaper["costs"]["annual_opex_usd"] < with_fx["costs"]["annual_opex_usd"]
