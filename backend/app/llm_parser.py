@@ -163,7 +163,46 @@ def _fallback_regex_parse(text: str) -> Dict[str, Any]:
     if amr_match:
         extracted["target_amr_count"] = int(amr_match.group(1))
 
-    pallet_match = re.search(r"(\d+(?:[.,]\d+)?)\s*(bin\s*|k\b)?\s*(?:adet\s*)?palet", lower)
+    # Oran ifadeleri ("%60 palet", "yüzde 30 koli", "palet oranı %60") önce okunur ve metinden çıkarılır;
+    # böylece "%60 palet" yanlışlıkla 60 palet depolama olarak okunmaz.
+    ratio_keys = {"palet": "pallet_ratio", "koli": "case_ratio", "case": "case_ratio",
+                  "parça": "piece_ratio", "parca": "piece_ratio", "piece": "piece_ratio"}
+    scrubbed = lower
+    for m in list(re.finditer(
+        r"(?:%\s*|yüzde\s*)(\d+(?:[.,]\d+)?)\s*(?:oranında\s*)?(palet|koli|case|parça|parca|piece)", scrubbed
+    )):
+        extracted[ratio_keys[m.group(2)]] = float(m.group(1).replace(",", ".")) / 100.0
+    scrubbed = re.sub(
+        r"(?:%\s*|yüzde\s*)(\d+(?:[.,]\d+)?)\s*(?:oranında\s*)?(palet|koli|case|parça|parca|piece)", " ", scrubbed
+    )
+    for m in list(re.finditer(
+        r"(palet|koli|parça|parca)\w*\s*(?:oranı|payı)[^\d]{0,8}(?:%|yüzde)?\s*(\d+(?:[.,]\d+)?)", scrubbed
+    )):
+        extracted[ratio_keys[m.group(1)]] = float(m.group(2).replace(",", ".")) / 100.0
+    scrubbed = re.sub(
+        r"(palet|koli|parça|parca)\w*\s*(?:oranı|payı)[^\d]{0,8}(?:%|yüzde)?\s*(\d+(?:[.,]\d+)?)", " ", scrubbed
+    )
+
+    num_words = {"bir": 1, "iki": 2, "üç": 3, "uc": 3}
+    shift_match = re.search(r"(\d+|bir|iki|üç|uc)\s*(?:'?\s*)vardiya", lower) or re.search(
+        r"vardiya\s*(?:sayısı)?[^\d]{0,10}(\d)", lower
+    )
+    if shift_match:
+        tok = shift_match.group(1)
+        extracted["shifts_per_day"] = num_words.get(tok, int(tok) if tok.isdigit() else None)
+
+    lines_match = (
+        re.search(
+            r"sipariş\w*\s*(?:başına|basina|başı|başına\s*ortalama)\s*(?:ortalama\s*)?(\d+(?:[.,]\d+)?)\s*(?:satır|kalem|ürün)",
+            lower,
+        )
+        or re.search(r"(\d+(?:[.,]\d+)?)\s*(?:satır|kalem)\s*(?:/|\s)\s*sipariş", lower)
+        or re.search(r"ortalama\s*(\d+(?:[.,]\d+)?)\s*(?:satır|kalem)", lower)
+    )
+    if lines_match:
+        extracted["lines_per_order"] = float(lines_match.group(1).replace(",", "."))
+
+    pallet_match = re.search(r"(\d+(?:[.,]\d+)?)\s*(bin\s*|k\b)?\s*(?:adet\s*)?palet", scrubbed)
     if pallet_match:
         has_bin = bool(pallet_match.group(2))
         val = _parse_numeric_token(pallet_match.group(1), has_unit_multiplier=has_bin)
@@ -348,6 +387,17 @@ def _build_warehouse_input(parsed: Dict[str, Any]) -> WarehouseInput:
                 assumed.append(FIELD_LABELS_TR[field_name])
         else:
             final_payload[field_name] = val
+
+    # Oranların yalnızca bir kısmı verildiyse (ör. sadece "%60 palet"), kalan payı eksik olanlara
+    # varsayılan oranlarıyla bölüştür. Aksi halde toplam 1'i aşar ve normalleştirme verilen değeri bozar.
+    ratio_fields = ("pallet_ratio", "case_ratio", "piece_ratio")
+    given = {k: float(parsed[k]) for k in ratio_fields if parsed.get(k) not in (None, "")}
+    if 0 < len(given) < 3:
+        remaining = max(0.0, 1.0 - sum(given.values()))
+        missing = [k for k in ratio_fields if k not in given]
+        weight = sum(DEFAULT_VALUES[k] for k in missing)
+        for k in missing:
+            final_payload[k] = remaining * DEFAULT_VALUES[k] / weight
 
     final_payload = _sanitize_extracted_fields(final_payload)
 
