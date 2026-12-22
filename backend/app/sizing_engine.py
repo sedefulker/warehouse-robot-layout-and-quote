@@ -30,6 +30,17 @@ TARGET_AMR_UTILIZATION = 0.78       # M/G/c kuyruk kararlılığı ve P95 <= 180
 ENGINEERING_INSTALL_RATE = 0.12     # Kurulum, saha haritalama ve devreye alma oranı
 ANNUAL_OPERATOR_COST_USD = 14500.0  # Vardiya başı yıllık operatör maliyeti (USD)
 WORKING_DAYS_PER_YEAR = 300         # Yıllık aktif operasyon günü
+
+# Manuel (temel) operasyon verim varsayımları. Kaynaksız, kaba kabuller.
+MANUAL_PICKER_LINES_PER_HR = 45.0   # Elle toplama: satır/operatör/saat
+MANUAL_FORKLIFT_MOVES_PER_HR = 18.0 # Forklift: palet hareketi/saat
+MANUAL_PACKER_ORDERS_PER_HR = 32.0  # Elle paketleme: sipariş/istasyon operatörü/saat
+
+# Otomasyonda toplama verimi, elle toplamanın kaç katı. Dematic, raftan-kişiye AMR'lerin
+# elle arabalı toplamayı "çoğunlukla ikiye katladığını" yazıyor (kısmi otomasyon için kaynaklı).
+# Tam otomasyon için 3 kaba bir varsayımdır, kaynağı yoktur.
+PICK_PRODUCTIVITY_MULTIPLE = {"partial": 2.0, "full": 3.0}
+AMRS_PER_SUPPORT_TECHNICIAN = 25.0  # Robot destek teknisyeni: kaba varsayım, kaynaksız
 ELECTRICITY_RATE_USD_KWH = 0.12     # Endüstriyel elektrik birim maliyeti (USD/kWh)
 
 
@@ -269,6 +280,26 @@ def calculate_sizing_and_cost(
     capex_min_usd = round(capex_usd * 0.80, 2)
     capex_max_usd = round(capex_usd * 1.20, 2)
 
+    # Referans tam manuel operasyon (temel durum): kişi sayıları
+    scheduled_lines_hr = avg_hourly_lines * 1.15
+    scheduled_orders_hr = avg_hourly_orders * 1.15
+    manual_pickers_per_shift = math.ceil((scheduled_lines_hr * (1.0 - p_ratio)) / MANUAL_PICKER_LINES_PER_HR)
+    manual_forklifts_per_shift = max(2, math.ceil((scheduled_lines_hr * p_ratio) / MANUAL_FORKLIFT_MOVES_PER_HR))
+    manual_packers_per_shift = max(2, math.ceil(scheduled_orders_hr / MANUAL_PACKER_ORDERS_PER_HR))
+
+    # Otomasyonlu senaryoda personel: paketleme elle kalır, toplama verimi katsayıyla artar,
+    # forklift sürücüleri ve robot destek teknisyeni eklenir. (Eskiden yalnızca sipariş/saat
+    # oranıyla hesaplanıyordu; paketleyiciler ve palet hareketi eksik kalıyordu.)
+    if data.automation_level != AutomationLevel.MANUAL:
+        multiple = PICK_PRODUCTIVITY_MULTIPLE["full" if data.automation_level == AutomationLevel.FULL else "partial"]
+        support_techs = math.ceil(total_amrs / AMRS_PER_SUPPORT_TECHNICIAN) if total_amrs > 0 else 0
+        operators_per_shift = (
+            math.ceil(manual_pickers_per_shift / multiple)
+            + manual_packers_per_shift
+            + forklift_count
+            + support_techs
+        )
+
     annual_energy_usd = round(
         (total_amrs * 1.4 + conveyor_meters * 0.08 + forklift_count * 2.5)
         * effective_hours_per_day
@@ -282,12 +313,6 @@ def calculate_sizing_and_cost(
         2,
     )
 
-    # Referans tam manuel operasyon maliyeti ve manuel baz yatırım (raf + manuel forklift)
-    scheduled_lines_hr = avg_hourly_lines * 1.15
-    scheduled_orders_hr = avg_hourly_orders * 1.15
-    manual_pickers_per_shift = math.ceil((scheduled_lines_hr * (1.0 - p_ratio)) / 45.0)
-    manual_forklifts_per_shift = max(2, math.ceil((scheduled_lines_hr * p_ratio) / 18.0))
-    manual_packers_per_shift = max(2, math.ceil(scheduled_orders_hr / 32.0))
 
     baseline_manual_operators = (
         manual_pickers_per_shift + manual_forklifts_per_shift + manual_packers_per_shift

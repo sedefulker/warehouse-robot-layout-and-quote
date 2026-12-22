@@ -81,3 +81,25 @@ def test_dxf_floorplan():
 def test_dwg_rejected():
     r = client.post("/api/v1/parse-floorplan", files={"file": ("k.dwg", b"x", "application/octet-stream")})
     assert r.status_code == 400 and "DXF" in r.json()["detail"]
+
+
+def test_roi_not_unrealistically_short(quotes):
+    """Geri ödeme süresi 1 yılın altında çıkmamalı (otomasyonda paketleme personeli hesaba katılır)."""
+    for q in quotes:
+        roi = q.costs.roi_years if hasattr(q, "costs") else q["costs"]["roi_years"]
+        assert roi is None or roi >= 1.0
+
+
+def test_regex_parser_reads_shift_lines_and_pallet_ratio(monkeypatch):
+    """LLM anahtarı yokken basit ifadeler okunmalı ve '%60 palet' depolama sayısı sanılmamalı."""
+    from app.llm_parser import parse_rfq_text
+
+    monkeypatch.delenv("GEMINI_API_KEY", raising=False)
+    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
+    w = parse_rfq_text("60x40 m depo, 3 vardiya, sipariş başına 5 satır, %60 palet, günlük 1500 sipariş")
+    assert w.shifts_per_day == 3
+    assert w.lines_per_order == 5.0
+    assert abs(w.pallet_ratio - 0.6) < 0.01
+    assert abs(w.pallet_ratio + w.case_ratio + w.piece_ratio - 1.0) < 0.01
+    assert w.daily_orders == 1500
+    assert w.total_storage_pallets != 60
