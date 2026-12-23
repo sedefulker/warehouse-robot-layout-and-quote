@@ -1,0 +1,15 @@
+{
+  "company_name": "TUSMEC KARMA ROBOT TEKNOLOJİLERİ A.Ş.",
+  "address": "",
+  "contact": "",
+  "logo_file": "logo.png",
+  "quote_prefix": "TSM",
+  "validity_days": 30,
+  "payment_terms": "Ödeme planı Tusmec tarafından kesin tekliflendirme aşamasında belirlenecektir.",
+  "delivery_terms": "Teslim süresi ve şartları kesin tekliflendirme aşamasında bildirilecektir.",
+  "notes": [
+    "Bu belge ön tekliftir; saha keşfi ve tedarikçi teklifleri alınmadan bağlayıcı değildir.",
+    "Fiyatlar KDV hariç ve USD cinsindendir; TL karşılığı yalnızca kullanıcı tarafından girilen kur ile hesaplanır.",
+    "Bu bölümdeki koşullar taslaktır; Tusmec onayından sonra backend/data/company.json içinde güncellenir."
+  ]
+}

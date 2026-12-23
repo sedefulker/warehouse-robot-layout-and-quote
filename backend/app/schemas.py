@@ -132,3 +132,5 @@ class QuoteResponse(BaseModel):
     costs: CostSummary
     layouts: List[LayoutVariant]
     simulation: SimulationResult
+    quote_number: Optional[str] = None
+    created_at: Optional[str] = None

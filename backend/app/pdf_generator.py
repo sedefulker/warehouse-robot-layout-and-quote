@@ -3,6 +3,8 @@ from datetime import datetime
 from pathlib import Path
 from fpdf import FPDF
 
+from app.company import load_company_config, logo_path, valid_until, format_quote_number
+
 from app.schemas import LayoutVariant, QuoteResponse
 
 
@@ -12,8 +14,10 @@ def _sanitize_ascii(text: str) -> str:
 
 
 class QuotePDF(FPDF):
-    def __init__(self):
+    def __init__(self, company: dict | None = None):
         super().__init__(orientation="P", unit="mm", format="A4")
+        self.company = company or load_company_config()
+        self.logo = logo_path(self.company)
         self.set_margins(15.0, 15.0, 15.0)
         self.font_family_name = "Helvetica"
         self.use_ascii_fallback = True
@@ -42,10 +46,18 @@ class QuotePDF(FPDF):
     def header(self):
         self.set_font(self.font_family_name, "B", 11)
         self.set_text_color(30, 41, 59)
+        x0 = self.l_margin
+        if self.logo is not None:
+            try:
+                self.image(str(self.logo), x=x0, y=7, h=8)
+                x0 += 24
+            except Exception:
+                pass  # logo bozuksa metin başlıkla devam et
+        self.set_x(x0)
         self.cell(
             0,
             8,
-            self.txt("TUSMEC KARMA ROBOT TEKNOLOJİLERİ A.Ş. | 3PL DEPO ÖN TEKLİF RAPORU"),
+            self.txt(f"{self.company['company_name']} | 3PL DEPO ÖN TEKLİF RAPORU"),
             border="B",
             new_x="LMARGIN",
             new_y="NEXT",
@@ -53,13 +65,13 @@ class QuotePDF(FPDF):
         self.ln(3)
 
     def footer(self):
-        self.set_y(-14)
-        self.set_font(self.font_family_name, "", 7.5)
+        self.set_y(-16)
+        self.set_font(self.font_family_name, "", 7)
         self.set_text_color(100, 116, 139)
         date_str = datetime.now().strftime("%d.%m.%Y")
-        self.cell(
+        self.multi_cell(
             0,
-            8,
+            3.6,
             self.txt(
                 f"Tarih: {date_str} | Birim fiyatların bir kısmı yayınlanmış kaynaklara dayanır, kalanı varsayımdır (kaynak sütununa bakın); "
                 f"±%20 hedef banttır, gerçek bir teklifle doğrulanmadı. | Sayfa {self.page_no()}"
@@ -142,7 +154,8 @@ def _draw_layout_schematic(pdf: QuotePDF, quote: QuoteResponse, variant: LayoutV
         new_x="LMARGIN",
         new_y="NEXT",
     )
-    pdf.cell(
+    pdf.set_x(box_x)
+    pdf.multi_cell(
         0,
         4.5,
         pdf.txt(
@@ -170,7 +183,8 @@ def generate_quote_pdf(
     active_bom = chosen_variant.bom if chosen_variant.bom else quote.bom
     active_sim = chosen_variant.simulation or quote.simulation
 
-    pdf = QuotePDF()
+    company = load_company_config()
+    pdf = QuotePDF(company)
     pdf.set_auto_page_break(auto=True, margin=18)
     pdf.add_page()
 
@@ -187,6 +201,27 @@ def generate_quote_pdf(
         f"Varyant: {chosen_variant.variant_name.upper()}"
     )
     pdf.cell(0, 6, pdf.txt(summary_line), new_x="LMARGIN", new_y="NEXT")
+
+    created = datetime.now()
+    if quote.created_at:
+        try:
+            created = datetime.fromisoformat(quote.created_at)
+        except ValueError:
+            pass
+    quote_no = quote.quote_number or format_quote_number(company["quote_prefix"], created, 0) + "-TASLAK"
+    valid_to = valid_until(created, company)
+    pdf.set_font(pdf.font_family_name, "B", 9.5)
+    pdf.set_text_color(15, 23, 42)
+    pdf.cell(
+        0,
+        6,
+        pdf.txt(
+            f"Teklif No: {quote_no} | Tarih: {created:%d.%m.%Y} | "
+            f"Geçerlilik: {valid_to:%d.%m.%Y} tarihine kadar ({company['validity_days']} gün)"
+        ),
+        new_x="LMARGIN",
+        new_y="NEXT",
+    )
     pdf.ln(3)
 
     # 1. Maliyet ve Yatırım Özeti
@@ -216,9 +251,11 @@ def generate_quote_pdf(
         cost_rows.append(("İşçilik varsayımı:", active_costs.labor_cost_basis))
     for label, val in cost_rows:
         pdf.set_font(pdf.font_family_name, "B", 9.5)
+        row_y = pdf.get_y()
         pdf.cell(75, 6, pdf.txt(label))
         pdf.set_font(pdf.font_family_name, "", 9.5)
-        pdf.cell(0, 6, pdf.txt(val), new_x="LMARGIN", new_y="NEXT")
+        pdf.set_xy(pdf.l_margin + 75, row_y)
+        pdf.multi_cell(0, 6, pdf.txt(val), new_x="LMARGIN", new_y="NEXT")
     pdf.ln(3)
 
     # 2. Ekipman Listesi (BOM) Tablosu
@@ -315,6 +352,28 @@ def generate_quote_pdf(
         pdf.set_font(pdf.font_family_name, "", 8)
         pdf.set_x(pdf.l_margin)
         pdf.multi_cell(0, 4.5, pdf.txt(", ".join(quote.inputs.assumed_fields)), new_x="LMARGIN", new_y="NEXT")
+
+    # Ticari koşullar (backend/data/company.json'dan okunur)
+    pdf.ln(4)
+    if pdf.get_y() + 40 > pdf.page_break_trigger:
+        pdf.add_page()
+    pdf.set_font(pdf.font_family_name, "B", 11)
+    pdf.set_text_color(15, 23, 42)
+    pdf.cell(0, 7, pdf.txt("Ticari Koşullar"), new_x="LMARGIN", new_y="NEXT")
+    pdf.set_font(pdf.font_family_name, "", 9)
+    pdf.set_text_color(51, 65, 85)
+    terms = [
+        f"Geçerlilik: {valid_to:%d.%m.%Y} tarihine kadar ({company['validity_days']} gün).",
+        f"Ödeme: {company['payment_terms']}",
+        f"Teslim: {company['delivery_terms']}",
+    ] + [str(n) for n in company["notes"]]
+    for t in terms:
+        pdf.set_x(pdf.l_margin)
+        pdf.multi_cell(0, 5, pdf.txt(f"- {t}"), new_x="LMARGIN", new_y="NEXT")
+    if company.get("address") or company.get("contact"):
+        pdf.ln(2)
+        pdf.set_x(pdf.l_margin)
+        pdf.multi_cell(0, 5, pdf.txt(" | ".join(x for x in (company.get("address"), company.get("contact")) if x)), new_x="LMARGIN", new_y="NEXT")
 
     output_path.parent.mkdir(parents=True, exist_ok=True)
     pdf.output(str(output_path))
