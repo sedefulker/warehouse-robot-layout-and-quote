@@ -13,6 +13,7 @@ from app.gazebo_exporter import export_layout_to_gazebo_world
 from app.layout_engine import generate_layout_variants
 from app.llm_parser import extract_text_from_document, parse_floorplan_image, parse_rfq_text
 from app.pdf_generator import generate_quote_pdf
+from app import quote_store
 from app.schemas import AutomationLevel, BOMItem, CostSummary, LayoutVariant, QuoteResponse, SimulationResult, WarehouseInput
 from app.simpy_engine import run_warehouse_simulation
 from app.sizing_engine import calculate_sizing_and_cost
@@ -389,6 +390,52 @@ def reset_custom_prices() -> Dict[str, str]:
     if CUSTOM_PRICE_FILE.exists():
         CUSTOM_PRICE_FILE.unlink()
     return {"message": "Varsayılan örnek piyasa fiyat tablosuna dönüldü."}
+
+
+class SaveQuoteRequest(BaseModel):
+    quote: QuoteResponse
+    name: Optional[str] = None
+
+
+@app.post("/api/v1/quotes")
+def save_quote_endpoint(payload: SaveQuoteRequest) -> Dict[str, object]:
+    return quote_store.save_quote(payload.quote, payload.name)
+
+
+@app.get("/api/v1/quotes")
+def list_quotes_endpoint() -> List[Dict[str, object]]:
+    return quote_store.list_quotes()
+
+
+@app.get("/api/v1/quotes/compare")
+def compare_quotes_endpoint(a: str = Query(...), b: str = Query(...)) -> Dict[str, object]:
+    try:
+        return quote_store.compare_quotes(a, b)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    except FileNotFoundError:
+        raise HTTPException(status_code=404, detail="Teklif bulunamadı.")
+
+
+@app.get("/api/v1/quotes/{quote_id}", response_model=QuoteResponse)
+def get_quote_endpoint(quote_id: str) -> QuoteResponse:
+    try:
+        return quote_store.get_quote(quote_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    except FileNotFoundError:
+        raise HTTPException(status_code=404, detail="Teklif bulunamadı.")
+
+
+@app.delete("/api/v1/quotes/{quote_id}")
+def delete_quote_endpoint(quote_id: str) -> Dict[str, str]:
+    try:
+        quote_store.delete_quote(quote_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    except FileNotFoundError:
+        raise HTTPException(status_code=404, detail="Teklif bulunamadı.")
+    return {"message": "Teklif silindi."}
 
 
 @app.post("/api/v1/export-pdf")
