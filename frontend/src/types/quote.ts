@@ -20,6 +20,9 @@ export interface WarehouseInput {
   budget_min_usd: number | null;
   budget_limit_usd: number | null;
   fx_rate_try_per_usd?: number | null;
+  display_currency?: "USD" | "TRY";
+  fx_source?: "tcmb" | "manual" | null;
+  fx_date?: string | null;
   target_aisle_count?: number | null;
   target_amr_count?: number | null;
   assumed_fields: string[];
@@ -68,7 +71,7 @@ export interface SimulationResult {
   replication_count: number;
   closed_loop_iterations?: number;
   recommendations: string[];
-  model_limitations?: string[];
+  limitations?: string[];
 }
 
 export interface LayoutVariant {

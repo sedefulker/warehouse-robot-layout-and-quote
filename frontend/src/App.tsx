@@ -50,6 +50,7 @@ const INITIAL_INPUT: WarehouseInput = {
   budget_min_usd: null,
   budget_limit_usd: null,
   fx_rate_try_per_usd: null,
+  display_currency: "USD",
   assumed_fields: [],
 };
 
@@ -167,13 +168,56 @@ export default function App() {
       .catch(() => setApiConnected(false));
   };
 
+  // TCMB'den güncel USD/TL satış kurunu alır; ulaşılamazsa null döner (kur elle girilebilir).
+  const fetchFx = async (): Promise<{ rate: number; date: string; stale: boolean } | null> => {
+    try {
+      const res = await fetch(`${API_BASE}/api/v1/fx-rate`);
+      if (!res.ok) return null;
+      return await res.json();
+    } catch {
+      return null;
+    }
+  };
+
+  // Form değerleri (örn. hazır senaryo, RFQ sonucu) değişse de kur ve para birimi seçimi korunur.
+  const keepFx = (p: WarehouseInput): WarehouseInput => ({
+    ...p,
+    fx_rate_try_per_usd: form.fx_rate_try_per_usd ?? null,
+    fx_source: form.fx_source ?? null,
+    fx_date: form.fx_date ?? null,
+    display_currency: form.fx_rate_try_per_usd ? (form.display_currency ?? "TRY") : "USD",
+  });
+
+  const refreshFxFromTcmb = async () => {
+    const fx = await fetchFx();
+    if (!fx) {
+      setErrorMsg("TCMB kuru alınamadı. Kuru elle girebilirsiniz.");
+      return;
+    }
+    setErrorMsg(null);
+    setForm((f) => ({
+      ...f,
+      fx_rate_try_per_usd: fx.rate,
+      fx_source: "tcmb",
+      fx_date: fx.date,
+      display_currency: "TRY",
+    }));
+    setStatusMsg(`TCMB kuru alındı: 1 $ = ${fx.rate} ₺ (${fx.date})${fx.stale ? " - son bilinen kur, TCMB'ye ulaşılamadı" : ""}. Teklifi yeniden hesaplayın.`);
+  };
+
   useEffect(() => {
     refreshHealth();
     fetch(`${API_BASE}/api/v1/presets`)
       .then((r) => r.json())
       .then((data) => setPresets(data))
       .catch(() => {});
-    runQuote(INITIAL_INPUT);
+    fetchFx().then((fx) => {
+      const init: WarehouseInput = fx
+        ? { ...INITIAL_INPUT, fx_rate_try_per_usd: fx.rate, fx_source: "tcmb", fx_date: fx.date, display_currency: "TRY" }
+        : INITIAL_INPUT;
+      setForm(init);
+      runQuote(init);
+    });
   }, []);
 
   const runQuote = async (payload: WarehouseInput) => {
@@ -220,7 +264,7 @@ export default function App() {
         body: JSON.stringify({ text: rfqText }),
       });
       if (!res.ok) throw new Error("Müşteri talep metni ayrıştırılamadı.");
-      const parsed: WarehouseInput = await res.json();
+      const parsed: WarehouseInput = keepFx(await res.json());
       setForm(parsed);
       setInputMode("form");
       setStatusMsg("Metin/komut parametreleri çıkarıldı ve kapalı döngü simülasyon güncellendi.");
@@ -250,8 +294,9 @@ export default function App() {
         method: "POST",
         body: fd,
       });
-      const body = await res.json();
-      if (!res.ok) throw new Error(body.detail || "Dosya ayrıştırılamadı.");
+      const raw = await res.json();
+      if (!res.ok) throw new Error(raw.detail || "Dosya ayrıştırılamadı.");
+      const body: WarehouseInput = keepFx(raw);
       setForm(body);
       setInputMode("form");
       setStatusMsg(
@@ -351,6 +396,23 @@ export default function App() {
   const casePct = Math.round((form.case_ratio / ratioSum) * 100);
   const piecePct = Math.max(0, 100 - palletPct - casePct);
 
+  const quoteFx = quote?.inputs.fx_rate_try_per_usd ?? null;
+  const tlMode = quote?.inputs.display_currency === "TRY" && !!quoteFx;
+  const money = (usd: number) =>
+    tlMode && quoteFx
+      ? `${Math.round(usd * quoteFx).toLocaleString("tr-TR")} ₺`
+      : `$${Math.round(usd).toLocaleString("en-US")}`;
+  const altMoney = (usd: number) =>
+    !quoteFx
+      ? null
+      : tlMode
+        ? `≈ $${Math.round(usd).toLocaleString("en-US")}`
+        : `≈ ${Math.round(usd * quoteFx).toLocaleString("tr-TR")} ₺`;
+  const setDisplayCurrency = (c: "USD" | "TRY") => {
+    setQuote((q) => (q ? { ...q, inputs: { ...q.inputs, display_currency: c } } : q));
+    setForm((f) => ({ ...f, display_currency: c }));
+  };
+
   const isOverBudget =
     quote &&
     activeCosts &&
@@ -400,9 +462,10 @@ export default function App() {
                   <button
                     key={idx}
                     onClick={() => {
-                      setForm(p);
+                      const pf = keepFx(p);
+                      setForm(pf);
                       setStatusMsg(`"${p.project_name}" senaryosu yüklendi.`);
-                      runQuote(p);
+                      runQuote(pf);
                     }}
                     className="text-[11px] sm:text-xs bg-slate-800 hover:bg-slate-700 text-slate-100 px-2 py-1 rounded-md transition cursor-pointer"
                   >
@@ -801,22 +864,40 @@ export default function App() {
                 </div>
 
                 <div className="min-w-0">
-                  <label className="block font-bold text-slate-800 mb-1 truncate">Kur (1 $ = ? TL), elle girilir</label>
-                  <input
-                    type="number"
-                    step="0.01"
-                    placeholder="Opsiyonel, örn: 45.50"
-                    value={form.fx_rate_try_per_usd ?? ""}
-                    onChange={(e) =>
-                      setForm({
-                        ...form,
-                        fx_rate_try_per_usd: e.target.value === "" ? null : Number(e.target.value),
-                      })
-                    }
-                    className="w-full min-w-0 border border-slate-300 rounded-md px-2.5 py-1.5"
-                  />
+                  <label className="block font-bold text-slate-800 mb-1 truncate">Kur (1 $ = ? ₺)</label>
+                  <div className="flex gap-2">
+                    <input
+                      type="number"
+                      step="0.01"
+                      placeholder="Boşsa USD bazlı hesaplanır"
+                      value={form.fx_rate_try_per_usd ?? ""}
+                      onChange={(e) => {
+                        const v = e.target.value === "" ? null : Number(e.target.value);
+                        setForm({
+                          ...form,
+                          fx_rate_try_per_usd: v,
+                          fx_source: v === null ? null : "manual",
+                          fx_date: null,
+                          display_currency: v === null ? "USD" : (form.display_currency ?? "TRY"),
+                        });
+                      }}
+                      className="flex-1 min-w-0 border border-slate-300 rounded-md px-2.5 py-1.5"
+                    />
+                    <button
+                      type="button"
+                      onClick={refreshFxFromTcmb}
+                      className="shrink-0 text-[11px] bg-slate-100 hover:bg-slate-200 border border-slate-300 rounded-md px-2 cursor-pointer"
+                    >
+                      TCMB kuru
+                    </button>
+                  </div>
                   <p className="text-[10px] text-slate-500 mt-1">
-                    Girilirse işçilik asgari ücret bazlı TL ile hesaplanır ve tutarlar TL olarak da gösterilir.
+                    {form.fx_source === "tcmb"
+                      ? `TCMB döviz satış kuru, ${form.fx_date}. İsterseniz elle değiştirebilirsiniz.`
+                      : form.fx_source === "manual"
+                        ? "Elle girilen kur."
+                        : "Kur girilirse işçilik asgari ücret bazlı TL ile hesaplanır ve tutarlar TL gösterilir."}{" "}
+                    Değişiklikten sonra teklifi yeniden hesaplayın.
                   </p>
                 </div>
               </div>
@@ -850,6 +931,31 @@ export default function App() {
                 </div>
               )}
 
+              {/* Para birimi seçimi: yalnızca gösterimi değiştirir, hesap USD bazlıdır */}
+              <div className="flex flex-wrap items-center gap-2 text-xs">
+                <span className="font-semibold text-slate-600">Para birimi:</span>
+                <div className="inline-flex rounded-lg border border-slate-300 overflow-hidden">
+                  <button
+                    onClick={() => setDisplayCurrency("USD")}
+                    className={`px-3 py-1.5 cursor-pointer ${!tlMode ? "bg-slate-900 text-white" : "bg-white text-slate-700"}`}
+                  >
+                    USD ($)
+                  </button>
+                  <button
+                    onClick={() => setDisplayCurrency("TRY")}
+                    disabled={!quoteFx}
+                    className={`px-3 py-1.5 cursor-pointer disabled:cursor-not-allowed disabled:opacity-40 ${tlMode ? "bg-slate-900 text-white" : "bg-white text-slate-700"}`}
+                  >
+                    TL (₺)
+                  </button>
+                </div>
+                <span className="text-slate-500">
+                  {quoteFx
+                    ? `Kur: 1 $ = ${quoteFx.toLocaleString("tr-TR")} ₺ (${quote?.inputs.fx_source === "tcmb" ? `TCMB, ${quote.inputs.fx_date}` : "elle girildi"})`
+                    : "TL için formda kur girip teklifi yeniden hesaplayın."}
+                </span>
+              </div>
+
               {/* 4'lü Yönetici KPI Kartları (Seçili varyantın verisini yansıtır) */}
               <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3.5 sm:gap-4">
                 <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-xs min-w-0">
@@ -862,26 +968,26 @@ export default function App() {
                     )}
                   </div>
                   <p className="text-lg sm:text-xl font-bold text-slate-950 mt-1 truncate">
-                    ${activeCosts.capex_usd.toLocaleString()}
+                    {money(activeCosts.capex_usd)}
                   </p>
-                  {quote.inputs.fx_rate_try_per_usd ? (
+                  {altMoney(activeCosts.capex_usd) ? (
                     <p className="text-[11px] text-slate-700 font-semibold mt-0.5 truncate">
-                      ≈ {Math.round(activeCosts.capex_usd * quote.inputs.fx_rate_try_per_usd).toLocaleString("tr-TR")} TL
+                      {altMoney(activeCosts.capex_usd)}
                     </p>
                   ) : null}
                   <p className="text-[11px] text-slate-500 mt-1 truncate">
-                    Hedef bant ±%20 (referansla doğrulanmadı): ${activeCosts.capex_min_usd.toLocaleString()} – ${activeCosts.capex_max_usd.toLocaleString()}
+                    Hedef bant ±%20 (referansla doğrulanmadı): {money(activeCosts.capex_min_usd)} – {money(activeCosts.capex_max_usd)}
                   </p>
                 </div>
 
                 <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-xs min-w-0">
                   <p className="text-xs text-slate-500 font-semibold truncate">Yıllık OPEX & Artımlı ROI</p>
                   <p className="text-lg sm:text-xl font-bold text-slate-950 mt-1 truncate">
-                    ${activeCosts.annual_opex_usd.toLocaleString()}
+                    {money(activeCosts.annual_opex_usd)}
                   </p>
-                  {quote.inputs.fx_rate_try_per_usd ? (
+                  {altMoney(activeCosts.annual_opex_usd) ? (
                     <p className="text-[11px] text-slate-700 font-semibold mt-0.5 truncate">
-                      ≈ {Math.round(activeCosts.annual_opex_usd * quote.inputs.fx_rate_try_per_usd).toLocaleString("tr-TR")} TL / yıl
+                      {altMoney(activeCosts.annual_opex_usd)} / yıl
                     </p>
                   ) : null}
                   <p className="text-[11px] text-slate-500 mt-1 truncate">
@@ -945,7 +1051,7 @@ export default function App() {
                           </span>
                         </div>
                         <p className="text-[11px] text-slate-500 mt-0.5 truncate">
-                          {meta.subtitle} • {vRobots} AMR • ${Math.round(vCapex / 1000)}k
+                          {meta.subtitle} • {vRobots} AMR • {tlMode && quoteFx ? `${Math.round((vCapex * quoteFx) / 1_000_000 * 10) / 10} Mn ₺` : `$${Math.round(vCapex / 1000)}k`}
                         </p>
                       </button>
                     );
@@ -1035,8 +1141,8 @@ export default function App() {
                               <th className="p-2.5">Kategori</th>
                               <th className="p-2.5 text-right">Miktar</th>
                               <th className="p-2.5">Birim</th>
-                              <th className="p-2.5 text-right">Birim Fiyat ($)</th>
-                              <th className="p-2.5 text-right">Toplam ($)</th>
+                              <th className="p-2.5 text-right">Birim Fiyat ({tlMode ? "₺" : "$"})</th>
+                              <th className="p-2.5 text-right">Toplam ({tlMode ? "₺" : "$"})</th>
                               <th className="p-2.5">Fiyat Kaynağı</th>
                             </tr>
                           </thead>
@@ -1052,9 +1158,9 @@ export default function App() {
                                 </td>
                                 <td className="p-2.5 text-right font-semibold">{item.quantity.toLocaleString()}</td>
                                 <td className="p-2.5 text-slate-600">{item.unit}</td>
-                                <td className="p-2.5 text-right">${item.unit_price_usd.toLocaleString()}</td>
+                                <td className="p-2.5 text-right">{money(item.unit_price_usd)}</td>
                                 <td className="p-2.5 text-right font-bold text-slate-950">
-                                  ${item.total_price_usd.toLocaleString()}
+                                  {money(item.total_price_usd)}
                                 </td>
                                 <td className="p-2.5 text-[11px] max-w-[220px] truncate">
                                   {item.price_source ? (
@@ -1072,7 +1178,7 @@ export default function App() {
                                 Toplam Yatırım (Kurulum ve Saha Devreye Alma Dahil CAPEX):
                               </td>
                               <td className="p-2.5 text-right text-blue-700">
-                                ${activeCosts.capex_usd.toLocaleString()}
+                                {money(activeCosts.capex_usd)}
                               </td>
                               <td />
                             </tr>
@@ -1131,10 +1237,10 @@ export default function App() {
                         ))}
                       </div>
 
-                      {activeSim.model_limitations && activeSim.model_limitations.length > 0 && (
+                      {activeSim.limitations && activeSim.limitations.length > 0 && (
                         <div className="bg-amber-50 border border-amber-200 rounded-lg p-3.5 space-y-1.5">
                           <h4 className="font-bold text-amber-900">Model Sınırları (sonuçları yorumlarken dikkate alın)</h4>
-                          {activeSim.model_limitations.map((m, i) => (
+                          {activeSim.limitations.map((m, i) => (
                             <p key={i} className="text-amber-900 leading-relaxed">• {m}</p>
                           ))}
                         </div>
