@@ -398,5 +398,5 @@ def run_warehouse_simulation(
         p95_wait_time_sec=p95_wait_sec,
         replication_count=actual_reps,
         recommendations=recommendations,
-        model_limitations=list(MODEL_LIMITATIONS),
+        limitations=list(MODEL_LIMITATIONS),
     )

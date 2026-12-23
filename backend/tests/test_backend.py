@@ -40,7 +40,7 @@ def test_targets_met_and_balanced_has_no_capacity_warning(quotes):
 def test_full_replications_and_limitations(quotes):
     for q in quotes:
         assert q["simulation"]["replication_count"] == 25
-        assert len(q["simulation"]["model_limitations"]) >= 4
+        assert len(q["simulation"]["limitations"]) >= 4
 
 
 def test_deterministic(presets):
@@ -177,3 +177,57 @@ def test_company_config_falls_back_to_defaults(tmp_path):
     assert cfg["validity_days"] == 30 and cfg["quote_prefix"] == "TSM"
     (tmp_path / "bozuk.json").write_text("{bozuk", encoding="utf-8")
     assert load_company_config(tmp_path / "bozuk.json")["validity_days"] == 30
+
+def test_tl_display_requires_fx_and_pdf_uses_tl(presets, tmp_path):
+    from pypdf import PdfReader
+    from app.pdf_generator import generate_quote_pdf
+    from app.schemas import QuoteResponse
+    bad = dict(presets[0], display_currency="TRY", fx_rate_try_per_usd=None)
+    assert client.post("/api/v1/generate-quote", json=bad).status_code == 422
+    ok = dict(presets[0], display_currency="TRY", fx_rate_try_per_usd=45)
+    q = QuoteResponse.model_validate(client.post("/api/v1/generate-quote", json=ok).json())
+    out = generate_quote_pdf(q, tmp_path / "tl.pdf")
+    text = " ".join(p.extract_text() for p in PdfReader(str(out)).pages)
+    assert "Birim (TL)" in text and "TL" in text
+
+
+# ---- TCMB kur servisi ----
+
+SAMPLE_TCMB_XML = """<?xml version="1.0" encoding="UTF-8"?>
+<Tarih_Date Tarih="04.09.2026" Date="09/04/2026" Bulten_No="2026/166">
+<Currency CrossOrder="0" Kod="USD" CurrencyCode="USD"><Unit>1</Unit><ForexBuying>48.2326</ForexBuying><ForexSelling>48.3195</ForexSelling></Currency>
+<Currency CrossOrder="1" Kod="EUR" CurrencyCode="EUR"><Unit>1</Unit><ForexSelling>56.0000</ForexSelling></Currency>
+</Tarih_Date>"""
+
+
+def test_tcmb_xml_parse_and_weekend_fallback(tmp_path, monkeypatch):
+    from datetime import date
+    from app import fx_service
+    monkeypatch.setattr(fx_service, "CACHE_FILE", tmp_path / "fx.json")
+    assert fx_service.parse_usd_selling(SAMPLE_TCMB_XML) == {"rate": 48.3195, "date": "04.09.2026"}
+    calls = []
+
+    def fetcher(url):  # Pazar günü için dosya yok, Cumartesi de yok, Cuma var
+        calls.append(url)
+        return SAMPLE_TCMB_XML if "04092026" in url else None
+
+    got = fx_service.get_usd_try_rate(today=date(2026, 9, 6), fetcher=fetcher)
+    assert got["rate"] == 48.3195 and got["stale"] is False and len(calls) == 3
+
+
+def test_tcmb_offline_uses_last_known_rate_or_none(tmp_path, monkeypatch):
+    from datetime import date
+    from app import fx_service
+    monkeypatch.setattr(fx_service, "CACHE_FILE", tmp_path / "fx.json")
+    assert fx_service.get_usd_try_rate(today=date(2026, 9, 6), fetcher=lambda u: None) is None
+    fx_service.get_usd_try_rate(today=date(2026, 9, 4), fetcher=lambda u: SAMPLE_TCMB_XML)
+    stale = fx_service.get_usd_try_rate(today=date(2026, 9, 6), fetcher=lambda u: None)
+    assert stale["stale"] is True and stale["rate"] == 48.3195
+
+
+def test_fx_endpoint(monkeypatch):
+    from app import fx_service
+    monkeypatch.setattr(fx_service, "get_usd_try_rate", lambda *a, **k: {"rate": 48.0, "date": "04.09.2026", "source": "TCMB", "stale": False})
+    assert client.get("/api/v1/fx-rate").json()["rate"] == 48.0
+    monkeypatch.setattr(fx_service, "get_usd_try_rate", lambda *a, **k: None)
+    assert client.get("/api/v1/fx-rate").status_code == 503

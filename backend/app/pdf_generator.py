@@ -212,9 +212,9 @@ def generate_quote_pdf(
     valid_to = valid_until(created, company)
     pdf.set_font(pdf.font_family_name, "B", 9.5)
     pdf.set_text_color(15, 23, 42)
-    pdf.cell(
+    pdf.multi_cell(
         0,
-        6,
+        5,
         pdf.txt(
             f"Teklif No: {quote_no} | Tarih: {created:%d.%m.%Y} | "
             f"Geçerlilik: {valid_to:%d.%m.%Y} tarihine kadar ({company['validity_days']} gün)"
@@ -235,16 +235,29 @@ def generate_quote_pdf(
         if active_costs.roi_years
         else "Hesaplanmadı (Manuel mod veya net tasarruf negatif)"
     )
+    fx = quote.inputs.fx_rate_try_per_usd
+    tl_mode = quote.inputs.display_currency == "TRY" and bool(fx)
+
+    def money(usd: float, decimals: int = 0) -> str:
+        return f"{usd * fx:,.{decimals}f} TL" if tl_mode else f"${usd:,.{decimals}f}"
+
+    def usd_note(usd: float) -> str:
+        return f" (≈ ${usd:,.0f})" if tl_mode else ""
+
     cost_rows = [
-        ("Tahmini Toplam Yatırım (CAPEX):", f"${active_costs.capex_usd:,.2f}"),
-        ("Hedef Bant ±%20 (doğrulanmadı):", f"${active_costs.capex_min_usd:,.0f} - ${active_costs.capex_max_usd:,.0f}"),
-        ("Artımlı Otomasyon Yatırımı:", f"${active_costs.incremental_automation_capex_usd:,.2f}"),
-        ("Tahmini Yıllık İşletme Gideri (OPEX):", f"${active_costs.annual_opex_usd:,.2f} / yıl"),
+        ("Tahmini Toplam Yatırım (CAPEX):", money(active_costs.capex_usd, 2) + usd_note(active_costs.capex_usd)),
+        ("Hedef Bant ±%20 (doğrulanmadı):", f"{money(active_costs.capex_min_usd)} - {money(active_costs.capex_max_usd)}"),
+        ("Artımlı Otomasyon Yatırımı:", money(active_costs.incremental_automation_capex_usd, 2)),
+        ("Tahmini Yıllık İşletme Gideri (OPEX):", money(active_costs.annual_opex_usd, 2) + " / yıl" + usd_note(active_costs.annual_opex_usd)),
         ("Tahmini Geri Dönüş Süresi (ROI):", roi_text),
     ]
-    fx = getattr(active_costs, "fx_rate_try_per_usd", None)
     if fx:
-        cost_rows.insert(1, ("Kur (elle girilen):", f"1 USD = {fx:,.2f} TL"))
+        fx_src = (
+            f"TCMB döviz satış kuru, {quote.inputs.fx_date}" if quote.inputs.fx_source == "tcmb" and quote.inputs.fx_date
+            else "elle girilen"
+        )
+        cost_rows.insert(1, ("Kur:", f"1 USD = {fx:,.2f} TL ({fx_src})"))
+    if fx and not tl_mode:
         cost_rows.insert(3, ("CAPEX (TL karşılığı):", f"{active_costs.capex_usd * fx:,.0f} TL"))
         cost_rows.append(("OPEX (TL karşılığı):", f"{active_costs.annual_opex_usd * fx:,.0f} TL / yıl"))
     if getattr(active_costs, "labor_cost_basis", ""):
@@ -262,8 +275,10 @@ def generate_quote_pdf(
     pdf.set_font(pdf.font_family_name, "B", 11)
     pdf.cell(0, 7, pdf.txt("2. Ekipman ve Yazılım Listesi (BOM)"), new_x="LMARGIN", new_y="NEXT")
 
-    col_widths = [23, 73, 20, 20, 20, 24]
-    headers = ["Kod", "Ekipman / Kalem", "Miktar", "Birim", "Birim ($)", "Toplam ($)"]
+    col_widths = [23, 65, 20, 20, 22, 30] if quote.inputs.display_currency == "TRY" and quote.inputs.fx_rate_try_per_usd else [23, 73, 20, 20, 20, 24]
+    cur_label = "TL" if tl_mode else "$"
+    k = fx if tl_mode else 1.0
+    headers = ["Kod", "Ekipman / Kalem", "Miktar", "Birim", f"Birim ({cur_label})", f"Toplam ({cur_label})"]
     _draw_bom_header(pdf, col_widths, headers)
 
     for idx, item in enumerate(active_bom):
@@ -280,15 +295,15 @@ def generate_quote_pdf(
         pdf.cell(col_widths[1], 6.5, pdf.txt(clean_name), border=1, fill=fill)
         pdf.cell(col_widths[2], 6.5, f"{item.quantity:,.1f}", border=1, fill=fill, align="R")
         pdf.cell(col_widths[3], 6.5, pdf.txt(item.unit), border=1, fill=fill, align="C")
-        pdf.cell(col_widths[4], 6.5, f"{item.unit_price_usd:,.0f}", border=1, fill=fill, align="R")
-        pdf.cell(col_widths[5], 6.5, f"{item.total_price_usd:,.0f}", border=1, fill=fill, align="R")
+        pdf.cell(col_widths[4], 6.5, f"{item.unit_price_usd * k:,.0f}", border=1, fill=fill, align="R")
+        pdf.cell(col_widths[5], 6.5, f"{item.total_price_usd * k:,.0f}", border=1, fill=fill, align="R")
         pdf.ln()
 
     pdf.set_fill_color(226, 232, 240)
     pdf.set_text_color(15, 23, 42)
     pdf.set_font(pdf.font_family_name, "B", 8.5)
     pdf.cell(sum(col_widths[:5]), 7.0, pdf.txt("TOPLAM TAHMİNİ YATIRIM (CAPEX)"), border=1, fill=True, align="R")
-    pdf.cell(col_widths[5], 7.0, f"${active_costs.capex_usd:,.0f}", border=1, fill=True, align="R")
+    pdf.cell(col_widths[5], 7.0, money(active_costs.capex_usd), border=1, fill=True, align="R")
     pdf.ln(9)
 
     # 3. 2D Yerleşim Şeması
@@ -333,13 +348,13 @@ def generate_quote_pdf(
         pdf.set_x(pdf.l_margin)
         pdf.multi_cell(0, 5.5, pdf.txt(f"- {rec}"), new_x="LMARGIN", new_y="NEXT")
 
-    if active_sim.model_limitations:
+    if active_sim.limitations:
         pdf.ln(2)
         pdf.set_font(pdf.font_family_name, "B", 8.5)
         pdf.set_text_color(100, 116, 139)
         pdf.cell(0, 5, pdf.txt("Model Sınırları:"), new_x="LMARGIN", new_y="NEXT")
         pdf.set_font(pdf.font_family_name, "", 7.5)
-        for lim in active_sim.model_limitations:
+        for lim in active_sim.limitations:
             pdf.set_x(pdf.l_margin)
             pdf.multi_cell(0, 4.0, pdf.txt(f"- {lim}"), new_x="LMARGIN", new_y="NEXT")
         pdf.set_text_color(15, 23, 42)
@@ -364,6 +379,9 @@ def generate_quote_pdf(
     pdf.set_text_color(51, 65, 85)
     terms = [
         f"Geçerlilik: {valid_to:%d.%m.%Y} tarihine kadar ({company['validity_days']} gün).",
+    ] + ([
+        f"Tutarlar 1 USD = {fx:,.2f} TL kuruyla TL'ye çevrilmiştir; hesaplar USD bazlıdır ve kur değişirse tutarlar değişir.",
+    ] if tl_mode else []) + [
         f"Ödeme: {company['payment_terms']}",
         f"Teslim: {company['delivery_terms']}",
     ] + [str(n) for n in company["notes"]]

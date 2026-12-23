@@ -1,5 +1,5 @@
 from enum import Enum
-from typing import Dict, List, Optional
+from typing import Dict, List, Literal, Optional
 from pydantic import BaseModel, Field, model_validator
 
 # Ortak fiziksel raf boyutlandırma sabitleri
@@ -41,6 +41,12 @@ class WarehouseInput(BaseModel):
         default=None, gt=0, le=1000,
         description="Elle girilen kur (1 USD kaç TL). Girilirse işçilik TL bazlı hesaplanır ve tutarlar TL olarak da gösterilir.",
     )
+    fx_source: Optional[Literal["tcmb", "manual"]] = Field(default=None, description="Kurun kaynağı: TCMB veya elle girilen")
+    fx_date: Optional[str] = Field(default=None, description="TCMB kur bülteninin tarihi (GG.AA.YYYY)")
+    display_currency: Literal["USD", "TRY"] = Field(
+        default="USD",
+        description="Tutarların gösterim para birimi. TRY için kur girilmiş olmalıdır; hesaplar USD bazlı kalır.",
+    )
     target_aisle_count: Optional[int] = Field(default=None, ge=1, le=80, description="İstenen koridor sayısı (opsiyonel)")
     target_amr_count: Optional[int] = Field(default=None, ge=0, le=200, description="İstenen sabit AMR sayısı (opsiyonel)")
     assumed_fields: List[str] = Field(default_factory=list, description="Varsayılan atanan parametreler")
@@ -55,6 +61,8 @@ class WarehouseInput(BaseModel):
             and self.budget_min_usd > self.budget_limit_usd
         ):
             raise ValueError("Alt bütçe limiti, üst bütçe limitinden büyük olamaz.")
+        if self.display_currency == "TRY" and self.fx_rate_try_per_usd is None:
+            raise ValueError("TL gösterimi için kur (1 USD = ? TL) girilmelidir.")
         return self
 
 
@@ -111,7 +119,7 @@ class SimulationResult(BaseModel):
     replication_count: int = 25
     closed_loop_iterations: int = 1
     recommendations: List[str]
-    model_limitations: List[str] = Field(default_factory=list)
+    limitations: List[str] = Field(default_factory=list)
 
 
 class LayoutVariant(BaseModel):
