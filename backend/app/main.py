@@ -13,7 +13,7 @@ from app.gazebo_exporter import export_layout_to_gazebo_world
 from app.layout_engine import generate_layout_variants
 from app.llm_parser import extract_text_from_document, parse_floorplan_image, parse_rfq_text
 from app.pdf_generator import generate_quote_pdf
-from app import quote_store
+from app import fx_service, quote_store
 from app.schemas import AutomationLevel, BOMItem, CostSummary, LayoutVariant, QuoteResponse, SimulationResult, WarehouseInput
 from app.simpy_engine import run_warehouse_simulation
 from app.sizing_engine import calculate_sizing_and_cost
@@ -390,6 +390,14 @@ def reset_custom_prices() -> Dict[str, str]:
     if CUSTOM_PRICE_FILE.exists():
         CUSTOM_PRICE_FILE.unlink()
     return {"message": "Varsayılan örnek piyasa fiyat tablosuna dönüldü."}
+
+
+@app.get("/api/v1/fx-rate")
+def fx_rate_endpoint() -> Dict[str, object]:
+    rate = fx_service.get_usd_try_rate()
+    if rate is None:
+        raise HTTPException(status_code=503, detail="TCMB kuru alınamadı; kuru elle girin.")
+    return rate
 
 
 class SaveQuoteRequest(BaseModel):

@@ -17,3 +17,4 @@ frontend/dist/
 backend/data/exports/
 backend/data/custom_equipment_prices.csv
 backend/data/saved_quotes/
+backend/data/last_fx.json
