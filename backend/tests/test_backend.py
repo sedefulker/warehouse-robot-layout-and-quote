@@ -118,3 +118,62 @@ def test_fx_rate_switches_labor_to_try_basis(presets):
     # Daha yüksek kur işçiliği ucuzlatır
     cheaper = client.post("/api/v1/generate-quote", json={**base, "fx_rate_try_per_usd": 80.0}).json()
     assert cheaper["costs"]["annual_opex_usd"] < with_fx["costs"]["annual_opex_usd"]
+
+# ---- Kayıtlı teklifler ve kurumsal PDF ----
+
+@pytest.fixture()
+def store_dir(tmp_path, monkeypatch):
+    from app import quote_store
+    monkeypatch.setattr(quote_store, "STORE_DIR", tmp_path / "saved")
+    return tmp_path / "saved"
+
+
+def test_save_list_get_delete_quote(quotes, store_dir):
+    saved = client.post("/api/v1/quotes", json={"quote": quotes[0], "name": "Deneme"}).json()
+    qid = saved["id"]
+    assert qid.startswith("TSM-") and saved["name"] == "Deneme"
+    assert [s["id"] for s in client.get("/api/v1/quotes").json()] == [qid]
+    got = client.get(f"/api/v1/quotes/{qid}").json()
+    assert got["quote_number"] == qid
+    assert got["costs"]["capex_usd"] == quotes[0]["costs"]["capex_usd"]
+    assert client.delete(f"/api/v1/quotes/{qid}").status_code == 200
+    assert client.get(f"/api/v1/quotes/{qid}").status_code == 404
+
+
+def test_quote_numbers_are_unique_and_id_is_validated(quotes, store_dir):
+    a = client.post("/api/v1/quotes", json={"quote": quotes[0]}).json()["id"]
+    b = client.post("/api/v1/quotes", json={"quote": quotes[0]}).json()["id"]
+    assert a != b
+    assert client.get("/api/v1/quotes/..%2Fsecret").status_code in (400, 404)
+    assert client.get("/api/v1/quotes/not-valid").status_code == 400
+
+
+def test_compare_two_quotes(quotes, store_dir):
+    a = client.post("/api/v1/quotes", json={"quote": quotes[0]}).json()["id"]
+    b = client.post("/api/v1/quotes", json={"quote": quotes[1]}).json()["id"]
+    cmp = client.get("/api/v1/quotes/compare", params={"a": a, "b": b}).json()
+    capex = next(r for r in cmp["metrics"] if r["label"] == "CAPEX")
+    assert capex["diff"] == capex["b"] - capex["a"]
+    assert capex["better"] in ("a", "b")
+    assert any(r["label"] == "AMR_HEAVY" or r["label"].startswith("AMR") for r in cmp["bom"])
+    assert client.get("/api/v1/quotes/compare", params={"a": a, "b": "TSM-20200101-9999"}).status_code == 404
+
+
+def test_pdf_has_quote_number_validity_and_terms(quotes, store_dir, tmp_path):
+    from pypdf import PdfReader
+    from app.pdf_generator import generate_quote_pdf
+    from app.schemas import QuoteResponse
+    saved = client.post("/api/v1/quotes", json={"quote": quotes[0]}).json()
+    q = QuoteResponse.model_validate(client.get(f"/api/v1/quotes/{saved['id']}").json())
+    out = generate_quote_pdf(q, tmp_path / "t.pdf")
+    text = " ".join(p.extract_text() for p in PdfReader(str(out)).pages)
+    assert saved["id"] in text
+    assert "Ticari" in text and "Geçerlilik" in text or "Gecerlilik" in text
+
+
+def test_company_config_falls_back_to_defaults(tmp_path):
+    from app.company import load_company_config
+    cfg = load_company_config(tmp_path / "yok.json")
+    assert cfg["validity_days"] == 30 and cfg["quote_prefix"] == "TSM"
+    (tmp_path / "bozuk.json").write_text("{bozuk", encoding="utf-8")
+    assert load_company_config(tmp_path / "bozuk.json")["validity_days"] == 30
