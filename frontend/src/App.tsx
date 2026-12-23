@@ -10,6 +10,7 @@ import {
   Download,
   FileText,
   FileUp,
+  FolderOpen,
   Gauge,
   Image as ImageIcon,
   Layers,
@@ -23,6 +24,7 @@ import {
 import type { AutomationLevel, QuoteResponse, WarehouseInput } from "./types/quote";
 import { Warehouse2DView } from "./components/Warehouse2DView";
 import { Warehouse3DView } from "./components/Warehouse3DView";
+import { SavedQuotes } from "./components/SavedQuotes";
 
 const API_BASE =
   import.meta.env.VITE_API_BASE ??
@@ -153,6 +155,7 @@ export default function App() {
   const [copiedJson, setCopiedJson] = useState(false);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [savedOpen, setSavedOpen] = useState(false);
 
   const refreshHealth = () => {
     fetch(`${API_BASE}/api/v1/health`)
@@ -408,6 +411,14 @@ export default function App() {
                 ))}
               </div>
             )}
+
+            <button
+              onClick={() => setSavedOpen(true)}
+              className="text-xs bg-slate-800 hover:bg-slate-700 text-slate-100 border border-slate-700 px-3 py-1.5 sm:py-2 rounded-lg cursor-pointer flex items-center gap-1.5 font-medium transition"
+            >
+              <FolderOpen className="w-3.5 h-3.5 shrink-0" />
+              <span>Kayıtlı Teklifler</span>
+            </button>
 
             <label className="text-xs bg-blue-600 hover:bg-blue-500 text-white px-3 py-1.5 sm:py-2 rounded-lg cursor-pointer flex items-center gap-1.5 font-medium transition shadow-2xs">
               <Upload className="w-3.5 h-3.5 shrink-0" />
@@ -1154,6 +1165,22 @@ export default function App() {
           )}
         </section>
       </main>
+      {savedOpen && (
+        <SavedQuotes
+          apiBase={API_BASE}
+          quote={quote}
+          onClose={() => setSavedOpen(false)}
+          onLoad={(q) => {
+            setQuote(q);
+            setForm(q.inputs);
+            setStatusMsg(`${q.quote_number ?? "Teklif"} açıldı.`);
+          }}
+          onSaved={(id, createdAt) => {
+            setQuote((q) => (q ? { ...q, quote_number: id, created_at: createdAt } : q));
+            setStatusMsg(`Teklif kaydedildi: ${id}`);
+          }}
+        />
+      )}
     </div>
   );
 }

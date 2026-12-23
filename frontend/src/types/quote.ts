@@ -110,4 +110,6 @@ export interface QuoteResponse {
   costs: CostSummary;
   layouts: LayoutVariant[];
   simulation: SimulationResult;
+  quote_number?: string | null;
+  created_at?: string | null;
 }
