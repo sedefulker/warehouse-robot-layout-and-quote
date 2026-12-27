@@ -211,10 +211,17 @@ export default function App() {
       .then((r) => r.json())
       .then((data) => setPresets(data))
       .catch(() => {});
+    // Teklif hemen hesaplanır; kur gelirse TL ile yeniden hesaplanır (kur gecikse bile ekran beklemez).
+    runQuote(INITIAL_INPUT);
     fetchFx().then((fx) => {
-      const init: WarehouseInput = fx
-        ? { ...INITIAL_INPUT, fx_rate_try_per_usd: fx.rate, fx_source: "tcmb", fx_date: fx.date, display_currency: "TRY" }
-        : INITIAL_INPUT;
+      if (!fx) return;
+      const init: WarehouseInput = {
+        ...INITIAL_INPUT,
+        fx_rate_try_per_usd: fx.rate,
+        fx_source: "tcmb",
+        fx_date: fx.date,
+        display_currency: "TRY",
+      };
       setForm(init);
       runQuote(init);
     });
