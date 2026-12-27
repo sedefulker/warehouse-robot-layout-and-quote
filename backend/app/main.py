@@ -1,5 +1,7 @@
 import io
 import math
+import threading
+from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Dict, List, Optional, Tuple
 import pandas as pd
@@ -43,7 +45,19 @@ REQUIRED_EQUIPMENT_CODES = {
     "TUSCORE_LIC",
 }
 
+import logging
+
+logger = logging.getLogger("uvicorn.error")
+
+@asynccontextmanager
+async def lifespan(_: FastAPI):
+    """Açılışta TCMB kurunu arka planda alır; ilk istek beklemesin."""
+    threading.Thread(target=fx_service.get_usd_try_rate, daemon=True).start()
+    yield
+
+
 app = FastAPI(
+    lifespan=lifespan,
     title="Tusmec 3PL Depo Teklif ve Dijital İkiz API",
     version="1.2.0",
     description="Üreticiden bağımsız 3PL depo boyutlandırma, kapalı döngü SimPy simülasyonu ve TusCore/Gazebo sahne üreteci.",
@@ -396,7 +410,9 @@ def reset_custom_prices() -> Dict[str, str]:
 def fx_rate_endpoint() -> Dict[str, object]:
     rate = fx_service.get_usd_try_rate()
     if rate is None:
-        raise HTTPException(status_code=503, detail="TCMB kuru alınamadı; kuru elle girin.")
+        reason = f" Neden: {fx_service.last_error}" if fx_service.last_error else ""
+        logger.warning("TCMB kuru alınamadı.%s", reason)
+        raise HTTPException(status_code=503, detail=f"TCMB kuru alınamadı; kuru elle girin.{reason}")
     return rate
 
 
