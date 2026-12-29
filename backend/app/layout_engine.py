@@ -1,5 +1,5 @@
 import math
-from typing import List, Optional
+from typing import List, Optional, Tuple
 import numpy as np
 
 from app.schemas import (
@@ -24,6 +24,10 @@ CELL_COLUMN = 5
 CELL_PICKING = 6
 CELL_CONVEYOR = 7
 
+# Rafların uç tarafındaki (duvar yanı) çapraz koridor genişliği: 4 hücre = 2.0 m.
+# 1.0 m iken AMR (0.85 m geniş, dönerken ~1.5 m) buradan geçemiyordu.
+END_AISLE_CELLS = 4
+
 
 def _place_columns(
     grid: np.ndarray,
@@ -31,17 +35,42 @@ def _place_columns(
     spacing_m: float,
     clear_height_m: float,
     zones: List[ZoneBlock],
+    rack_blocks: Optional[List[Tuple[int, int]]] = None,
+    storage_c_range: Optional[Tuple[int, int]] = None,
+    storage_r_range: Optional[Tuple[int, int]] = None,
+    cross_r_range: Optional[Tuple[int, int]] = None,
 ) -> None:
+    """Kolon akslarını yerleştirir.
+
+    Depo bölgesinde (storage_c_range) kolonlar en yakın raf bloğunun içine oturtulur, uç
+    koridorlardaki kolonlar rafların içine alınır (storage_r_range). Böylece koridorlar ve uç
+    koridorlar AMR için açık kalır; gerçek depolarda da kolonlar raf sırasının içindedir.
+    """
     rows, cols = grid.shape
     step = max(2, int(round(spacing_m / res)))
+    placed = set()
     for r in range(step, rows - 1, step):
         for c in range(step, cols - 1, step):
-            grid[r, c] = CELL_COLUMN
+            rr, cc = r, c
+            if rack_blocks and storage_c_range and storage_c_range[0] <= cc < storage_c_range[1]:
+                c0, _c1 = min(rack_blocks, key=lambda b: abs((b[0] + b[1]) / 2.0 - cc))
+                cc = c0 + 1
+            if storage_r_range and storage_c_range and storage_c_range[0] <= c < storage_c_range[1]:
+                top_r, bot_r = storage_r_range
+                rr = min(max(rr, top_r + 1), bot_r - 2)
+                if cross_r_range:
+                    cs, ce = cross_r_range
+                    if cs - 1 <= rr <= ce + 1:   # çapraz koridorun içine düşen kolon rafın içine alınır
+                        rr = cs - 2 if rr <= (cs + ce) // 2 else ce + 2
+            if (rr, cc) in placed:
+                continue
+            placed.add((rr, cc))
+            grid[rr, cc] = CELL_COLUMN
             zones.append(
                 ZoneBlock(
                     zone_type="column",
-                    x=round(c * res, 2),
-                    y=round(r * res, 2),
+                    x=round(cc * res, 2),
+                    y=round(rr * res, 2),
                     width=res,
                     height=res,
                     z_height=round(clear_height_m, 2),
@@ -165,14 +194,11 @@ def _build_single_variant(
             )
         )
 
-    # Kolon akslarını işle
-    _place_columns(grid, res, data.column_spacing_m, data.clear_height_m, zones)
-
     # 3. Sağ Ana Bölge: Sırt Sırta Selektif Palet Rafları ve Koridorlar
     storage_start_c = proc_end_c + 3  # 1.5m ana dağıtım koridoru
     storage_end_c = cols - 2          # 1.0m çevre güvenlik koridoru
-    storage_top_r = 2
-    storage_bot_r = rows - 2
+    storage_top_r = END_AISLE_CELLS
+    storage_bot_r = rows - END_AISLE_CELLS
 
     rack_depth_cells = 4  # 2.0m sırt sırta çift derinlikli Euro palet raf bloğu (2 x 1.0m)
     avail_storage_cols = max(rack_depth_cells, storage_end_c - storage_start_c)
@@ -187,6 +213,23 @@ def _build_single_variant(
     rack_z_height = round(max(3.0, data.clear_height_m - SPRINKLER_CLEARANCE_M), 2)
     cross_r_start = (rows // 2) - 2
     cross_r_end = (rows // 2) + 2
+
+    # Raf bloklarının hücre aralıkları (kolonlar bunlara göre yerleştirilir)
+    rack_blocks: List[Tuple[int, int]] = []
+    _c = storage_start_c
+    while _c + rack_depth_cells <= storage_end_c:
+        rack_blocks.append((_c, _c + rack_depth_cells))
+        _c += rack_depth_cells + aisle_cells
+
+    # Kolon akslarını işle (depo bölgesinde raf bloklarının içine oturtulur)
+    _place_columns(
+        grid, res, data.column_spacing_m, data.clear_height_m, zones,
+        rack_blocks=rack_blocks,
+        # ana dağıtım koridoru da dahil: oradaki kolon ilk raf bloğunun içine alınır
+        storage_c_range=(proc_end_c - 1, storage_end_c),
+        storage_r_range=(storage_top_r, storage_bot_r),
+        cross_r_range=(cross_r_start, cross_r_end) if use_cross_aisle else None,
+    )
 
     c = storage_start_c
     aisle_centers_x: List[float] = []
@@ -241,27 +284,32 @@ def _build_single_variant(
         c += rack_depth_cells + aisle_cells
 
     # TusCore Navigasyon Grafiği (Düğüm ve Kenarlar)
-    main_highway_x = round((storage_start_c - 1.5) * res, 2)
+    # Ana dağıtım koridorunun gerçek ortası: işlem bölgesinin bittiği çizgi ile ilk rafın başladığı çizgi arası
+    main_highway_x = round(((proc_end_c - 1) + storage_start_c) / 2.0 * res, 2)
     pack_access_x = round((proc_end_c + 1) * res, 2)
     pick_mid_y = round(((2 + pick_end_r) / 2.0) * res, 2)
     pack_mid_y = round(((pack_start_r + pack_end_r) / 2.0) * res, 2)
     chg_mid_y = round(((chg_start_r + rows - 2) / 2.0) * res, 2)
 
+    # Uç koridorların orta çizgisi (rafın ucu ile duvar arasının ortası)
+    top_y = round(storage_top_r * res / 2.0, 2)
+    bot_y = round(rows * res - storage_top_r * res / 2.0, 2)
+
     nodes = [
         {"id": "N_PICK", "x": pack_access_x, "y": pick_mid_y, "zone": "picking"},
         {"id": "N_PACK", "x": pack_access_x, "y": pack_mid_y, "zone": "packing"},
         {"id": "N_CHG", "x": pack_access_x, "y": chg_mid_y, "zone": "charging"},
-        {"id": "N_HW_TOP", "x": main_highway_x, "y": round(storage_top_r * res, 2), "zone": "aisle"},
+        {"id": "N_HW_TOP", "x": main_highway_x, "y": top_y, "zone": "aisle"},
         {"id": "N_HW_MID", "x": main_highway_x, "y": round((rows / 2.0) * res, 2), "zone": "aisle"},
-        {"id": "N_HW_BOT", "x": main_highway_x, "y": round(storage_bot_r * res, 2), "zone": "aisle"},
+        {"id": "N_HW_BOT", "x": main_highway_x, "y": bot_y, "zone": "aisle"},
     ]
 
     edges = [
-        {"from": "N_PICK", "to": "N_HW_TOP", "distance_m": round(abs(main_highway_x - pack_access_x) + abs(pick_mid_y - storage_top_r * res), 2)},
+        {"from": "N_PICK", "to": "N_HW_TOP", "distance_m": round(abs(main_highway_x - pack_access_x) + abs(pick_mid_y - top_y), 2)},
         {"from": "N_PACK", "to": "N_HW_MID", "distance_m": round(abs(main_highway_x - pack_access_x), 2)},
-        {"from": "N_CHG", "to": "N_HW_BOT", "distance_m": round(abs(main_highway_x - pack_access_x) + abs(chg_mid_y - storage_bot_r * res), 2)},
-        {"from": "N_HW_TOP", "to": "N_HW_MID", "distance_m": round(((rows / 2.0) - storage_top_r) * res, 2)},
-        {"from": "N_HW_MID", "to": "N_HW_BOT", "distance_m": round((storage_bot_r - (rows / 2.0)) * res, 2)},
+        {"from": "N_CHG", "to": "N_HW_BOT", "distance_m": round(abs(main_highway_x - pack_access_x) + abs(chg_mid_y - bot_y), 2)},
+        {"from": "N_HW_TOP", "to": "N_HW_MID", "distance_m": round((rows / 2.0) * res - top_y, 2)},
+        {"from": "N_HW_MID", "to": "N_HW_BOT", "distance_m": round(bot_y - (rows / 2.0) * res, 2)},
     ]
 
     aisle_distances_from_pack: List[float] = []
@@ -270,12 +318,12 @@ def _build_single_variant(
         n_mid = f"N_A{idx}_MID"
         n_bot = f"N_A{idx}_BOT"
         nodes.extend([
-            {"id": n_top, "x": ax, "y": round(storage_top_r * res, 2), "zone": "storage_aisle"},
+            {"id": n_top, "x": ax, "y": top_y, "zone": "storage_aisle"},
             {"id": n_mid, "x": ax, "y": round((rows / 2.0) * res, 2), "zone": "storage_aisle"},
-            {"id": n_bot, "x": ax, "y": round(storage_bot_r * res, 2), "zone": "storage_aisle"},
+            {"id": n_bot, "x": ax, "y": bot_y, "zone": "storage_aisle"},
         ])
         dx_hw = round(abs(ax - main_highway_x), 2)
-        dy_half = round(((storage_bot_r - storage_top_r) / 2.0) * res, 2)
+        dy_half = round((bot_y - top_y) / 2.0, 2)
         edges.extend([
             {"from": "N_HW_TOP", "to": n_top, "distance_m": dx_hw},
             {"from": "N_HW_BOT", "to": n_bot, "distance_m": dx_hw},
