@@ -5,7 +5,8 @@ Bu proje, Tusmec Karma Robot Teknolojileri A.Ş. staj görevi için hazırlandı
 - 3 farklı 2D yerleşim varyantı ve basit bir 3D görünüm
 - Malzeme listesi (BOM), CAPEX ve yıllık OPEX tahmini
 - SimPy ile kapasite ve darboğaz analizi
-- PDF teklif
+- PDF teklif (kurumsal başlık, teklif numarası, geçerlilik süresi)
+- TL karşılığı (TCMB kuru veya elle girilen kur) ve kayıtlı tekliflerin karşılaştırılması
 - Gazebo için `.world` sahne dosyası (dijital ikiz çıktısı)
 
 > **Not:** Projedeki kodun, raporların ve yazıların büyük bölümü yapay zeka araçlarıyla (Claude, Gemini) üretildi ve benim tarafımdan gözden geçirilip test edildi.
@@ -17,12 +18,15 @@ Bu proje, Tusmec Karma Robot Teknolojileri A.Ş. staj görevi için hazırlandı
 - **Boyutlandırma:** Her varyant için ekipman adedi hesaplanır, SimPy ile test edilir, darboğaz çıkarsa ilgili ekipman artırılır (en fazla 4 tur).
 - **Simülasyon:** SimPy, 8 saatlik tek vardiya, varsayılan 25 tekrar. Çok yoğun senaryolarda süre uzamasın diye tekrar sayısı 5 veya 10'a düşer. Kuyruk bekleme hedefi P95 ≤ 180 sn, ekipman doluluk hedefi ≤ %85.
 - **Maliyet:** Fiyatlar `backend/data/equipment_prices.csv` dosyasından okunur. Arayüzden kendi `.csv` / `.xlsx` fiyat listenizi yükleyebilirsiniz. Palet gözü için %5 tampon hesaba katılır.
+- **Para birimi:** Hesaplar USD bazlıdır. TL karşılığı TCMB günlük USD/TL satış kuru (`GET /api/v1/fx-rate`) ya da elle girilen kurla gösterilir. Hafta sonu ve tatilde en fazla 7 gün geriye gidilir; ağ yoksa son başarılı kur kullanılır ve `stale` işaretlenir.
+- **Kayıtlı teklifler:** Teklif kaydedilir, listelenir, yeniden açılır, silinir ve iki teklif yan yana karşılaştırılır (`/api/v1/quotes`). Kayıtlar `backend/data/saved_quotes/` altında JSON olarak durur (Git'e eklenmez).
+- **Kurumsal PDF:** Teklif numarası (`TSM-YYYYAAGG-NNNN`), geçerlilik süresi (30 gün) ve logo `backend/data/company.json` ile ayarlanır. Ödeme ve teslim koşulları **taslaktır** ("belirlenecektir" yazar); gerçek metinler Tusmec'ten gelince bu dosyada güncellenir. `logo.png` dosyası yoksa metin başlıkla devam eder.
 - **Çıktılar:** PDF teklif ve Gazebo `.world` dosyası.
 - **Üç hazır senaryo** (`GET /api/v1/presets`): küçük e-ticaret deposu (40×30 m), orta ölçekli perakende dağıtım (80×50 m), palet ağırlıklı lojistik merkezi (120×70 m, tam otomasyon).
 
 ## Kurulum
 
-Gereksinimler: Python 3 ve Node.js. (Gazebo demosu için ayrıca Linux/WSL, ROS 2 ve Gazebo gerekir; aşağıya bakın.)
+Gereksinimler: Python 3 ve Node.js. (Gazebo ve Open-RMF demoları için ayrıca Linux/WSL, ROS 2 ve Gazebo gerekir; aşağıya bakın.)
 
 ### Backend
 
@@ -64,7 +68,7 @@ cd backend
 pytest
 ```
 
-Testler 3 hazır senaryoyu, simülasyonun aynı girdide aynı sonucu vermesini, konveyör şeridini, PDF ve Gazebo çıktısını, DXF okumayı ve `.dwg` reddini kontrol eder.
+Testler 3 hazır senaryoyu, simülasyonun aynı girdide aynı sonucu vermesini, konveyör şeridini, PDF ve Gazebo çıktısını, DXF okumayı ve `.dwg` reddini, kayıtlı teklifleri, kur servisini, yerleşimdeki yolların robot için sürülebilir olmasını, kapalı döngü denetleyicisini ve Open-RMF araçlarını (harita üretimi, yol izleme, yakınlık freni) kontrol eder. GitHub Actions'ta her push'ta backend testleri ve frontend derlemesi (`npm run build`) çalışır.
 
 ## Raporlar
 
@@ -94,42 +98,54 @@ Son sonuç (CAPEX, araç ile referans):
 | 2 | 2.833.818 USD | 3.578.918 USD | -%20,8 |
 | 3 | 3.979.203 USD | 7.446.530 USD | -%46,6 |
 
-Yalnızca Senaryo 1 ±%20 bandının içinde. Senaryo 2 bandın hemen dışında (-%20,8), Senaryo 3 çok dışında. Senaryo 3'te temel neden, referansta kullandığım AMR sayısı kuralının araçtan çok daha fazla robot çıkarmasıdır (118 ağır AMR, araçta 39). Bu kural benim basit varsayımım, bir ölçüm değil. Yıllık OPEX tahmini de üç senaryoda bandın dışındadır (araç %25–57 düşük çıkıyor); işçilik maliyeti varsayımı doğrulanmamıştır. Referansı araca uydurmak için değiştirmedim; sapmalar olduğu gibi bırakıldı. Kesin sonuç için gerçek bir tedarikçi veya Tusmec örnek teklifi gerekir.
+Yıllık OPEX (araç ve referans):
 
-## Gazebo Demosu
+| Senaryo | Araç | Referans | Sapma |
+| :--- | ---: | ---: | ---: |
+| 1 | 382.848 USD | 462.287 USD | -%17,2 |
+| 2 | 1.097.765 USD | 1.760.973 USD | -%37,7 |
+| 3 | 783.911 USD | 755.734 USD | +%3,7 |
 
-Test ortamı: Windows + WSL Ubuntu, ROS 2 Lyrical, Gazebo (`gz sim`) 10.5.0.
+CAPEX'te yalnızca Senaryo 1 ±%20 bandının içinde; Senaryo 2 bandın hemen dışında (-%20,8), Senaryo 3 çok dışında. OPEX'te Senaryo 1 ve 3 bandın içinde, Senaryo 2 dışında. Senaryo 3'te CAPEX farkının temel nedeni, referansta kullandığım AMR sayısı kuralının araçtan çok daha fazla robot çıkarmasıdır (118 ağır AMR, araçta 39). Bu kural benim basit varsayımım, bir ölçüm değil. İşçilik maliyeti varsayımı doğrulanmamıştır. Referansı araca uydurmak için değiştirmedim; sapmalar olduğu gibi bırakıldı. Kesin sonuç için gerçek bir tedarikçi veya Tusmec örnek teklifi gerekir.
 
-Yapılanlar:
+## Gazebo ve Open-RMF Demoları
 
-- Araç, seçilen varyant için `.world` dosyası üretiyor ve Gazebo'da açılıyor.
-- Robotların `cmd_vel` kanalları oluşuyor (`gz topic -l | grep cmd_vel`).
-- Bir ağır ve bir hafif robot, ROS 2 (`rclpy`) düğümüyle `ros_gz_bridge` üzerinden sürüldü ve ekran kaydı alındı.
+Test ortamı: Windows + WSL Ubuntu 24.04, ROS 2 Jazzy, Open-RMF (`rmf_demos`, `~/rmf_ws` altında derlenmiş), Gazebo (`gz sim`) 8.x.
 
-Çalıştırma (3 ayrı WSL terminali):
+Araç, seçilen varyant için `.world` dosyası üretir ve Gazebo'da açılır. Robotların `cmd_vel` kanalları oluşur (`gz topic -l | grep cmd_vel`). Robotlar iki şekilde sürülür:
+
+### 1) Kapalı döngü demosu (`scripts/gazebo_closed_loop_demo.py`)
+
+Her adımda robotun konumuna bakılır ve hedefe göre hız komutu üretilir; hedefe varış ölçülür. Ön koşullar ve kullanım betiğin başındaki açıklamadadır. Engelden kaçınma yoktur.
+
+### 2) Open-RMF ile filo yönetimi (`scripts/rmf/`)
+
+Aracın ürettiği teklif ve `.world` dosyasından Open-RMF harita ve filo ayarı otomatik üretilir; iki robot (bir ağır, bir hafif) Open-RMF görevleriyle sürülür. Robotlara komutu Open-RMF (traffic schedule, fleet adapter, task dispatcher) verir; `rmf_gz_bridge.py` bu komutları Gazebo robotlarının kapalı döngü denetleyicisine çevirir ve konumu Gazebo'nun gerçek konumundan okur.
+
+Ön koşul: arayüzde teklifi hesaplayıp **Kaydet**'e basmak ve `.world` dosyasını indirmek (`run_demo.sh` en son kayıtlı teklifi kullanır).
 
 ```bash
-# Terminal 1: Gazebo
-gz sim -r tusmec_warehouse_high_throughput.world
-
-# Terminal 2: ROS 2 - Gazebo köprüsü (açık kalmalı)
-source /opt/ros/lyrical/setup.bash
-ros2 run ros_gz_bridge parameter_bridge \
-  /model/tusmec_heavy_15/cmd_vel@geometry_msgs/msg/Twist@gz.msgs.Twist \
-  /model/tusmec_light_03/cmd_vel@geometry_msgs/msg/Twist@gz.msgs.Twist
-
-# Terminal 3: iki robotu sürer
-source /opt/ros/lyrical/setup.bash
-python3 scripts/gazebo_fleet_demo.py
+cd scripts/rmf
+bash run_demo.sh prepare        # harita + filo ayarı üretir
+bash run_demo.sh start          # Gazebo ve Open-RMF parçalarını başlatır
+bash run_demo.sh patrol         # iki robot aynı yöne, farklı hedeflere
+bash run_demo.sh patrol-karsi   # karşılaşma testi: ters yönlü görevler
+bash run_demo.sh stop           # hepsini kapatır
 ```
 
-Robot adları `.world` dosyasına göre değişebilir; önce `gz topic -l | grep cmd_vel` ile bakın.
+Kayıtlar `~/rmf_logs` altındadır. Dünya dosyası yolu `WORLD` ortam değişkeniyle değiştirilebilir.
 
-Bilinen durum:
+Gözlemlenenler (bilgisayarımdaki denemelerde): iki robot görevlerini bitirip şarj noktasına döndü; çarpışma görülmedi; Open-RMF trafik yönetimi ikinci robotu bekletti ya da dolaştırdı (adaptör günlüğünde "waiting for traffic", "Failed negotiation… Requesting replan"). İki robotun aynı anda başlaması garanti değildir; tek koridor ortak kullanıldığında biri bekletilir. Bu bir hata değil, trafik yönetimidir.
 
-- Sürüş **açık döngüdür**: betik hızı belirli bir süre uygular, robotun gerçek konumunu okumaz. Bu yüzden robotun varış noktası yaklaşıktır.
-- Robotlar arasında çarpışma kaçınma yok; bu filo yönetimi katmanının (Open-RMF veya TusCore) işidir ve denenmedi.
-- Gazebo sahnesine en fazla 6 robot konuyor; yerleşim planındaki tüm robotlar Gazebo'ya aktarılmıyor.
+Bilinen sınırlar:
+
+- **Sensör yok.** Robotlar önceden hazırlanmış, kontrol edilmiş rota ağını izler; duvar, raf ya da insanı algılamaz. Lidar eklenmedi. `rmf_gz_bridge.py` içindeki yakınlık freni yalnızca köprünün sürdüğü diğer robotları bilir, lidar yerine geçmez.
+- Yalnızca 2 robot Open-RMF ile sürülür; `.world` dosyasında en fazla 6 robot vardır, kalanı park halindedir.
+- Robotların konumu Gazebo'nun adsız konum mesajından, en yakın önceki konumla eşleştirilerek izlenir. 0,5 m'den yakın duran robotlar karışabilir.
+- Pil simüle edilmez; görev dağıtımı basittir (sabit görevler).
+- **TusCore denenmedi:** gerçek API dokümanı elimde yok.
+- Gazebo bilgisayarımda gerçek zamandan yavaş çalıştı; Open-RMF ve köprü Gazebo saatini kullandığı için sonuçlar bozulmaz, süre uzar.
+- Rota ağı `.world` içindeki çarpışmalı nesnelere göre denetlenir; sığmayan yollar çıkarılır ve rapor yazılır.
 
 ## API Uç Noktaları
 
@@ -142,6 +158,10 @@ Bilinen durum:
 | POST | `/api/v1/parse-floorplan` | Kroki dosyasından ölçü çıkarır |
 | POST | `/api/v1/generate-quote` | 3 varyant için BOM, CAPEX/OPEX, yerleşim, simülasyon sonucu |
 | POST / DELETE | `/api/v1/upload-prices` | Özel fiyat listesi yükler / siler |
+| GET | `/api/v1/fx-rate` | TCMB günlük USD/TL satış kuru (alınamazsa 503, kur elle girilir) |
+| POST / GET | `/api/v1/quotes` | Teklifi kaydeder / kayıtlı teklifleri listeler |
+| GET | `/api/v1/quotes/compare?a=...&b=...` | İki kayıtlı teklifi karşılaştırır |
+| GET / DELETE | `/api/v1/quotes/{id}` | Kayıtlı teklifi açar / siler |
 | POST | `/api/v1/export-pdf` | Seçili varyant için PDF teklif |
 | POST | `/api/v1/export-gazebo` | Seçili varyant için Gazebo `.world` |
 
@@ -152,7 +172,7 @@ Bilinen durum:
 - **TusCore:** gerçek API'si bilinmiyor. Araç yalnızca robot ve rota bilgisini içeren bir topoloji alanı üretir (`docs/MIMARI.md`).
 - **Kroki ve LLM yolları** gerçek kroki dosyalarıyla sınırlı denendi.
 - **Ortalama taşıma mesafesi** hesabında sabit çarpanlar (0,85 / 1,06) kullanılıyor.
-- **Gazebo:** robotlar için çarpışma kaçınma yok, bu filo yönetimi (Open-RMF veya TusCore) katmanının işidir.
+- **Gazebo ve Open-RMF:** sensör (lidar) yok, yalnızca 2 robot Open-RMF ile sürülüyor, pil simüle edilmiyor, TusCore denenmedi. Ayrıntı yukarıdaki bölümde.
 
 ## Dizin Yapısı
 
@@ -161,11 +181,11 @@ tusmec_staj/
 ├── backend/        FastAPI uygulaması (app/), testler (tests/), fiyat listesi (data/)
 ├── frontend/       React + TypeScript arayüzü
 ├── docs/           Raporlar, mimari notu, referans teklif (xlsx), demo videosu
-└── scripts/        Referans karşılaştırma betiği, hedef değerleri, Gazebo ROS 2 demo betiği
+└── scripts/        Referans karşılaştırma, Gazebo kapalı döngü demosu, rmf/ (Open-RMF harita üretici, köprü, run_demo.sh)
 ```
 
 ## Kullanılan Teknolojiler
 
 Backend: Python, FastAPI, Pydantic, SimPy, NumPy, Pandas, fpdf2, ezdxf, PyMuPDF, pypdf, openpyxl, OpenAI SDK (Gemini'ye bağlanmak için), Pytest.
 Frontend: React, TypeScript, Vite, Tailwind CSS, Three.js.
-Simülasyon: Gazebo (`gz sim`), ROS 2.
+Simülasyon: Gazebo (`gz sim`), ROS 2 (Jazzy), Open-RMF.

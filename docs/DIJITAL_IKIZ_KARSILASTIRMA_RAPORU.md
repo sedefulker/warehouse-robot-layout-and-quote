@@ -26,16 +26,16 @@ Araçlar üç seviyeye ayrılıyor: akış simülasyonu (SimPy, FlexSim, AnyLogi
 | Araç | Öğrenme eğrisi | TusCore bağlantısı | Denedim mi? |
 | :--- | :--- | :--- | :--- |
 | SimPy | Düşük, Python bilene | Aynı Python arka uçta çalışıyor | Evet. Teklif aracımın simülasyon motoru |
-| Gazebo | Orta. SDF ve ROS 2 köprüsü öğrenmek gerekiyor | ROS 2 kanalları üzerinden. Aracım `.world` dosyası üretiyor | Evet. Bir ağır ve bir hafif robotu ROS 2 ile sürdüm, video kaydettim |
+| Gazebo | Orta. SDF ve ROS 2 köprüsü öğrenmek gerekiyor | ROS 2 kanalları üzerinden. Aracım `.world` dosyası üretiyor | Evet. Bir ağır ve bir hafif robotu konumlarını okuyarak (kapalı döngü) sürdüm, video kaydettim |
 | Isaac Sim | Yüksek | ROS 2 köprüsü var, GPU gerekiyor | Hayır. GTX 1650'm gereksinimi karşılamıyor |
-| Open-RMF | Yüksek. ROS 2 ve adapter yazmak gerekiyor | Çok markalı filo hedefine en yakın açık kaynak seçenek. Lyrical desteği okuduğum sayfada yok | Hayır |
+| Open-RMF | Yüksek. ROS 2 ve adapter yazmak gerekiyor | Çok markalı filo hedefine en yakın açık kaynak seçenek. Lyrical desteği okuduğum sayfada yok, bu yüzden ayrı bir Ubuntu 24.04'e Jazzy kurdum | Evet. Kendi deponla iki robotu (bir ağır, bir hafif) Open-RMF görevleriyle sürdüm, trafik yönetimi çalıştı. TusCore olmadan denedim |
 | Mega Blueprint | Belirsiz | Kavramsal olarak TusCore'a yakın. Erişimi doğrulayamadım | Hayır |
 | FlexSim, AnyLogic, Visual Components | Orta, arayüz tabanlı | Ek bir köprü gerekebilir, doğrulamadım | Hayır |
 
 ## Kurulum süresi hakkında
 
-ROS 2 ve Gazebo kurulumu yaklaşık 3–4 saat sürdü. SimPy `pip` ile kuruluyor, süresini ölçmedim. Diğer araçları denemediğim için onların kurulum süresini yazmadım.
+ROS 2 ve Gazebo kurulumu yaklaşık 3–4 saat sürdü. SimPy `pip` ile kuruluyor, süresini ölçmedim. Open-RMF kurulumunun süresini ölçmedim. Diğer araçları denemediğim için onların kurulum süresini yazmadım.
 
 ## Sonuç
 
-Ücretsiz olduğu ve ROS 2 ile uyumlu olduğu için SimPy ve Gazebo'yu seçtim. Filo seviyesi için Open-RMF'i seçtim ama denemedim. Ticari araçların fiyatları herkese açık olmadığı için maliyet karşılaştırması yapamadım. Bunun için satıcılardan teklif gerekir. Gerekçe için `SECILEN_YOLUN_GEREKCESI.md` dosyasına bakın.
+Ücretsiz olduğu ve ROS 2 ile uyumlu olduğu için SimPy ve Gazebo'yu seçtim. Filo seviyesi için Open-RMF'i seçtim ve iki robotla denedim (ROS 2 Jazzy). Ticari araçların fiyatları herkese açık olmadığı için maliyet karşılaştırması yapamadım. Bunun için satıcılardan teklif gerekir. Gerekçe için `SECILEN_YOLUN_GEREKCESI.md` dosyasına bakın.
