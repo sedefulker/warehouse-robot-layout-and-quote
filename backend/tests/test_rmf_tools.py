@@ -144,3 +144,79 @@ def test_pick_robots_chooses_robots_nearest_exit(tmp_path):
         encoding="utf-8",
     )
     assert pick_robots(str(world), (20.0, 44.5)) == ["tusmec_heavy_24", "tusmec_light_03"]
+
+
+def test_final_yaw_is_aligned_in_place_then_idle():
+    r = br.RobotRunner("r1")
+    r.set_path("1", [(0.0, 0.0), (3.0, 0.0)], (0.0, 0.0, 0.0), final_yaw=math.pi / 2)
+    pose = [0.0, 0.0, 0.0]
+    for _ in range(2000):
+        v, w = r.step(tuple(pose))
+        pose[2] = math.atan2(math.sin(pose[2] + w * 0.05), math.cos(pose[2] + w * 0.05))
+        pose[0] += v * math.cos(pose[2]) * 0.05
+        pose[1] += v * math.sin(pose[2]) * 0.05
+        if not r.moving:
+            break
+    assert not r.moving
+    assert abs(pose[2] - math.pi / 2) < br.YAW_TOLERANCE + 0.05
+    assert math.dist(pose[:2], (3.0, 0.0)) < 0.3
+
+
+def test_stop_request_does_not_trigger_alignment():
+    r = br.RobotRunner("r1")
+    r.set_path("2", [(2.0, 2.0)], (2.0, 2.0, 0.0), final_yaw=1.5)
+    assert not r.moving
+
+
+def test_alignment_gives_up_after_timeout():
+    r = br.RobotRunner("r1")
+    r.set_path("3", [(1.0, 0.0)], (0.0, 0.0, 0.0), final_yaw=3.0)
+    for _ in range(int(br.ALIGN_TIMEOUT_S * br.CONTROL_HZ) + 400):
+        r.step((1.0, 0.0, 0.0))      # robot hiç dönmüyor (takılı)
+        if not r.moving:
+            break
+    assert not r.moving
+
+
+def test_safety_factor_stops_for_robot_ahead_only():
+    me = (0.0, 0.0, 0.0)                                 # +x yönüne bakıyor
+    L, H = br.LIGHT_RADIUS, br.HEAVY_RADIUS
+    assert br.safety_factor(me, L, [(1.2, 0.0, H)]) == 0.0      # temas mesafesinde, önde
+    assert br.safety_factor(me, L, [(6.0, 0.0, H)]) == 1.0      # uzak
+    assert 0.0 < br.safety_factor(me, L, [(2.0, 0.0, H)]) < 1.0  # yavaşlama bandı
+    assert br.safety_factor(me, L, [(-1.3, 0.0, H)]) == 1.0     # arkada, engel değil
+    assert br.safety_factor(me, L, [(0.0, 2.5, H)]) == 1.0      # yanda, değme mesafesinde değil
+    assert br.safety_factor(me, L, []) == 1.0
+
+
+def test_safety_distance_depends_on_robot_sizes():
+    """Park etmiş ağır robotun 1.83 m yanından hafif robot geçebilmeli (şarj yolu geometrisi)."""
+    me = (0.0, 0.0, 0.0)
+    L, H = br.LIGHT_RADIUS, br.HEAVY_RADIUS
+    assert br.safety_factor(me, L, [(1.3, 1.3, H)]) > 0.0      # d=1.84: serbest ya da yavaş, durmaz
+    assert br.safety_factor(me, H, [(1.5, 0.0, H)]) == 0.0     # iki ağır robot 1.5 m'de dur
+
+
+def test_patient_robot_creeps_but_never_touches():
+    me = (0.0, 0.0, 0.0)
+    L, H = br.LIGHT_RADIUS, br.HEAVY_RADIUS
+    other = [(1.4, 0.0, H)]                                    # stop=1.46: normalde durur
+    assert br.safety_factor(me, L, other) == 0.0
+    f = br.safety_factor(me, L, other, patient=True)
+    assert 0.0 < f <= br.CREEP_FACTOR                          # sabırlıysa sürünür
+    assert br.safety_factor(me, L, [(L + H, 0.0, H)], patient=True) == 0.0   # değme mesafesinde yine durur
+
+
+def test_safety_brake_scales_speed_and_counts_blocked_ticks():
+    r = br.RobotRunner("r1")
+    r.set_path("4", [(0.0, 0.0), (10.0, 0.0)], (0.0, 0.0, 0.0))
+    v, _ = r.step((0.0, 0.0, 0.0), safety=0.0)
+    assert v == 0.0 and r.blocked_ticks == 1 and r.moving
+    v2, _ = r.step((0.0, 0.0, 0.0), safety=1.0)
+    assert v2 > 0 and r.blocked_ticks == 0
+
+
+def test_charger_stop_uses_start_yaw_not_rmf_yaw():
+    """Köprüdeki kural: son nokta başlangıç konumuna yakınsa yönelim başlangıçtaki yön olur (kodda on_path)."""
+    src = (SCRIPTS / "rmf" / "rmf_gz_bridge.py").read_text(encoding="utf-8")
+    assert "self.start[msg.robot_name][2]" in src

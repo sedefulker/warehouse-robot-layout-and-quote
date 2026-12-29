@@ -2,6 +2,8 @@
 # Kullanım:
 #   bash run_demo.sh prepare   -> yeni teklif/dünya için Open-RMF haritasını ve filo ayarını üretir
 #   bash run_demo.sh start     -> Gazebo + Open-RMF parçalarını sırayla başlatır
+#   bash run_demo.sh patrol        -> iki robota aynı anda, aynı yöne görev verir (biri N_PICK, diğeri N_PACK)
+#   bash run_demo.sh patrol-karsi  -> karşılaşma testi: biri N_PICK->N_PACK, diğeri ters yönde
 #   bash run_demo.sh stop      -> hepsini kapatır
 # Kayıtlar ~/rmf_logs içine yazılır.
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -86,13 +88,34 @@ start_all() {
   sleep 8
 
   echo "Hazır. Kayıtlar: $LOG"
-  echo "Görev göndermek için:"
-  echo "  ros2 run rmf_demos_tasks dispatch_patrol -p N_PICK N_PACK -n 1 --use_sim_time"
+  echo "Görev göndermek için: bash $0 patrol"
+}
+
+patrol() {
+  source /opt/ros/jazzy/setup.bash
+  source "$HOME/rmf_ws/install/setup.bash"
+  # Aynı yöne, farklı hedeflere: robotlar karşılaşmadan aynı anda yola çıkabilir
+  ros2 run rmf_demos_tasks dispatch_patrol -p N_PICK -n 1 --use_sim_time > "$LOG/8_gorev_1.log" 2>&1 &
+  ros2 run rmf_demos_tasks dispatch_patrol -p N_PACK -n 1 --use_sim_time > "$LOG/8_gorev_2.log" 2>&1 &
+  wait
+  echo "İki görev gönderildi (aynı yöne). Sonuç: $LOG/8_gorev_*.log"
+}
+
+patrol_karsi() {
+  source /opt/ros/jazzy/setup.bash
+  source "$HOME/rmf_ws/install/setup.bash"
+  # Karşılaşma testi: biri N_PICK->N_PACK, diğeri ters yönde. Open-RMF biri diğerini bekletir ya da dolaştırır.
+  ros2 run rmf_demos_tasks dispatch_patrol -p N_PICK N_PACK -n 1 --use_sim_time > "$LOG/8_gorev_1.log" 2>&1 &
+  ros2 run rmf_demos_tasks dispatch_patrol -p N_PACK N_PICK -n 1 --use_sim_time > "$LOG/8_gorev_2.log" 2>&1 &
+  wait
+  echo "İki görev gönderildi (karşılaşma testi). Sonuç: $LOG/8_gorev_*.log"
 }
 
 case "${1:-}" in
   prepare) prepare ;;
   start)   start_all ;;
+  patrol)  patrol ;;
+  patrol-karsi) patrol_karsi ;;
   stop)    stop_all ;;
-  *) echo "Kullanım: bash run_demo.sh prepare|start|stop" ;;
+  *) echo "Kullanım: bash run_demo.sh prepare|start|patrol|patrol-karsi|stop" ;;
 esac
