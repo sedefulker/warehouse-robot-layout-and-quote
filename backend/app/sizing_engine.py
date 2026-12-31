@@ -48,27 +48,83 @@ AMRS_PER_SUPPORT_TECHNICIAN = 25.0  # Robot destek teknisyeni: kaba varsayım, k
 ELECTRICITY_RATE_USD_KWH = 0.12     # Endüstriyel elektrik birim maliyeti (USD/kWh)
 
 
-def load_price_catalog(csv_path: Optional[Path] = None) -> Dict[str, dict]:
-    """Birim fiyat ve yıllık bakım oranlarını içeren CSV kataloğunu yükler."""
+SUPPORTED_CURRENCIES = {"USD", "TRY"}
+
+
+def normalize_currency(value) -> str:
+    """'TL' ve 'TRY' aynı kabul edilir. Desteklenmeyen para birimi ValueError verir."""
+    cur = str(value).strip().upper()
+    if cur == "TL":
+        cur = "TRY"
+    if cur not in SUPPORTED_CURRENCIES:
+        raise ValueError(
+            f"Desteklenmeyen para birimi: '{value}'. Şimdilik yalnızca TRY (TL) ve USD kullanılabilir."
+        )
+    return cur
+
+
+def load_price_catalog(
+    csv_path: Optional[Path] = None,
+    fx_rate_try_per_usd: Optional[float] = None,
+) -> Dict[str, dict]:
+    """
+    Birim fiyat ve yıllık bakım oranlarını içeren CSV kataloğunu yükler.
+
+    Yeni biçim: `unit_price` + `currency` (TRY veya USD) sütunları; her satır kendi para biriminde yazılır.
+    TRY satırları kur ile USD'ye çevrilir; kur yoksa ValueError verilir.
+
+    Eski biçim de çalışır: `unit_price_usd` ve/veya `unit_price_try` sütunları.
+    Orada TL dolu ve kur varsa TL kullanılır; yoksa USD fiyatı kullanılır.
+    """
     path = csv_path or DEFAULT_PRICE_CSV
     df = pd.read_csv(path).dropna(subset=["code"])
+    new_format = "unit_price" in df.columns
+    has_try = "unit_price_try" in df.columns
+    has_usd = "unit_price_usd" in df.columns
     catalog: Dict[str, dict] = {}
     for _, row in df.iterrows():
         code = str(row["code"]).strip()
         if not code:
             continue
+        source = (
+            str(row["source_url"]).strip()
+            if "source_url" in df.columns and pd.notna(row.get("source_url"))
+            else ""
+        )
+        if new_format:
+            if "currency" not in df.columns or pd.isna(row.get("currency")):
+                raise ValueError(f"'{code}' kaleminde 'currency' (TRY ya da USD) yazılmamış.")
+            price = float(row["unit_price"])
+            currency = normalize_currency(row["currency"])
+            try_price = price if currency == "TRY" else None
+            usd = price if currency == "USD" else None
+            if try_price is not None and not fx_rate_try_per_usd:
+                raise ValueError(
+                    f"'{code}' kalemi TL fiyatlı; kur girilmeden USD'ye çevrilemez. "
+                    "Kur alanını doldurun (TCMB kurunu alabilirsiniz)."
+                )
+        else:
+            usd = float(row["unit_price_usd"]) if has_usd and pd.notna(row.get("unit_price_usd")) else None
+            try_price = float(row["unit_price_try"]) if has_try and pd.notna(row.get("unit_price_try")) else None
+        if try_price is not None and fx_rate_try_per_usd:
+            usd = try_price / fx_rate_try_per_usd
+            note = f"TL liste fiyatı ({try_price:,.0f} TL, kur {fx_rate_try_per_usd:g} ile USD'ye çevrildi)"
+            if "price_note" in df.columns and pd.notna(row.get("price_note")):
+                note += f"; {str(row['price_note']).strip()}"
+            source = f"{note}. {source}".strip()
+        elif usd is None:
+            raise ValueError(
+                f"'{code}' kalemi yalnızca TL fiyatlı; kur girilmeden USD'ye çevrilemez. "
+                "Kur alanını doldurun (TCMB kurunu alabilirsiniz)."
+            )
         catalog[code] = {
             "name": str(row["name"]).strip(),
             "category": str(row["category"]).strip(),
             "unit": str(row["unit"]).strip(),
-            "unit_price_usd": float(row["unit_price_usd"]),
+            "unit_price_usd": float(usd),
             "annual_maintenance_rate": float(row["annual_maintenance_rate"]),
             # Opsiyonel sütun: fiyatın kaynağı. Boşsa fiyat "doğrulanmamış" sayılır.
-            "price_source": (
-                str(row["source_url"]).strip()
-                if "source_url" in df.columns and pd.notna(row.get("source_url"))
-                else ""
-            ),
+            "price_source": source,
         }
     return catalog
 
@@ -100,7 +156,7 @@ def calculate_sizing_and_cost(
     Depo parametrelerinden deterministik ekipman adetlerini ve finansal özeti üretir.
     fleet_overrides verilirse (kapalı döngü optimizasyonu), ilgili ekipman adetlerini uygular.
     """
-    catalog = load_price_catalog(custom_price_csv)
+    catalog = load_price_catalog(custom_price_csv, data.fx_rate_try_per_usd)
     overrides = fleet_overrides or {}
 
     # 1. Alan dağılımı ve hacimsel raf kapasitesi

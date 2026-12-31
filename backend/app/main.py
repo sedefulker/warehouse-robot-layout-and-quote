@@ -18,7 +18,7 @@ from app.pdf_generator import generate_quote_pdf
 from app import fx_service, quote_store
 from app.schemas import AutomationLevel, BOMItem, CostSummary, LayoutVariant, QuoteResponse, SimulationResult, WarehouseInput
 from app.simpy_engine import run_warehouse_simulation
-from app.sizing_engine import calculate_sizing_and_cost
+from app.sizing_engine import calculate_sizing_and_cost, normalize_currency
 
 DATA_DIR = Path(__file__).resolve().parent.parent / "data"
 CUSTOM_PRICE_FILE = DATA_DIR / "custom_equipment_prices.csv"
@@ -30,7 +30,6 @@ REQUIRED_CSV_COLUMNS = {
     "name",
     "category",
     "unit",
-    "unit_price_usd",
     "annual_maintenance_rate",
 }
 
@@ -385,13 +384,39 @@ async def upload_custom_prices(file: UploadFile = File(...)) -> Dict[str, str]:
             detail=f"Dosyada eksik zorunlu ekipman kodları var: {', '.join(sorted(missing_codes))}",
         )
 
+    new_format = "unit_price" in df.columns
+    if not new_format and "unit_price_usd" not in df.columns and "unit_price_try" not in df.columns:
+        raise HTTPException(
+            status_code=400,
+            detail="Dosyada 'unit_price' ve 'currency' (TRY/USD) sütunları bulunmalı "
+            "(eski biçim: 'unit_price_usd' ya da 'unit_price_try').",
+        )
+    if new_format and "currency" not in df.columns:
+        raise HTTPException(status_code=400, detail="'unit_price' sütununun yanında 'currency' (TRY ya da USD) sütunu da olmalı.")
+
     try:
-        prices = pd.to_numeric(df["unit_price_usd"], errors="raise")
         maint = pd.to_numeric(df["annual_maintenance_rate"], errors="raise")
-        if prices.isna().any() or maint.isna().any() or (prices < 0).any() or (maint < 0).any():
-            raise ValueError("Birim fiyat ve bakım oranları boş veya negatif olamaz.")
+        if maint.isna().any() or (maint < 0).any():
+            raise ValueError("Bakım oranları boş veya negatif olamaz.")
+        if new_format:
+            price = pd.to_numeric(df["unit_price"], errors="raise")
+            if price.isna().any():
+                raise ValueError("Her satırda birim fiyat ('unit_price') bulunmalı.")
+            if (price < 0).any():
+                raise ValueError("Birim fiyatlar negatif olamaz.")
+            if df["currency"].isna().any():
+                raise ValueError("Her satırda para birimi ('currency') bulunmalı.")
+            for cur in df["currency"]:
+                normalize_currency(cur)
+        else:
+            usd = pd.to_numeric(df["unit_price_usd"], errors="raise") if "unit_price_usd" in df.columns else pd.Series([float("nan")] * len(df))
+            tl = pd.to_numeric(df["unit_price_try"], errors="raise") if "unit_price_try" in df.columns else pd.Series([float("nan")] * len(df))
+            if (usd.isna() & tl.isna()).any():
+                raise ValueError("Her satırda USD ya da TL birim fiyatı bulunmalı.")
+            if (usd.dropna() < 0).any() or (tl.dropna() < 0).any():
+                raise ValueError("Birim fiyatlar negatif olamaz.")
     except Exception as exc:
-        raise HTTPException(status_code=400, detail=f"Geçersiz sayısal fiyat verisi: {exc}")
+        raise HTTPException(status_code=400, detail=f"Geçersiz fiyat verisi: {exc}")
 
     DATA_DIR.mkdir(parents=True, exist_ok=True)
     # Excel yüklendiyse de standart CSV kataloğu olarak diske kaydedilir
