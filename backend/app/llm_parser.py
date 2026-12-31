@@ -3,6 +3,7 @@ import io
 import json
 import logging
 import os
+import math
 import re
 from pathlib import Path
 from typing import Any, Dict, List, Optional
@@ -136,6 +137,15 @@ def _parse_numeric_token(raw_num: str, has_unit_multiplier: bool) -> float:
     return float(cleaned.replace(",", "."))
 
 
+_PCT_SUFFIX = r"(?:['’]?\s*(?:si|sı|su|sü|i|ı|u|ü))?"
+# "%60 palet", "yüzde 30 koli", "yüzde 20'si palet", "%80'i palet"
+PCT_BEFORE = (
+    r"(?:%\s*|yüzde\s*)(\d+(?:[.,]\d+)?)" + _PCT_SUFFIX + r"\s*(?:oranında\s*)?(palet|koli|case|parça|parca|piece)"
+)
+# "palet (%80)", "palet %80", "palet yüzde 80"
+PCT_AFTER = r"(palet|koli|parça|parca)\w*\s*[(:]?\s*(?:%\s*|yüzde\s*)(\d+(?:[.,]\d+)?)"
+
+
 def _fallback_regex_parse(text: str) -> Dict[str, Any]:
     lower = text.lower()
     extracted: Dict[str, Any] = {}
@@ -146,6 +156,24 @@ def _fallback_regex_parse(text: str) -> Dict[str, Any]:
         d2 = float(dim_match.group(2).replace(",", "."))
         extracted["length_m"] = max(d1, d2)
         extracted["width_m"] = min(d1, d2)
+
+    if "length_m" not in extracted:
+        area_match = re.search(
+            r"(\d+(?:[.,]\d+)?)\s*(bin\s*)?(?:m2|m²|metrekare|metre\s*kare|m\^2)", lower
+        )
+        if area_match:
+            area = _parse_numeric_token(area_match.group(1), has_unit_multiplier=bool(area_match.group(2)))
+            if area_match.group(2):
+                area *= 1000
+            if 100 <= area <= 100000:
+                # Yalnızca alan verildi: boy/en oranı bilinmiyor, 3:2 varsayılır ve açıkça belirtilir.
+                width = math.sqrt(area / 1.5)
+                extracted["length_m"] = round(width * 1.5, 1)
+                extracted["width_m"] = round(width, 1)
+                extracted["_notes"] = [
+                    f"Bina ölçüsü: yalnızca {area:,.0f} m² verildi; boy/en oranı 3:2 varsayılarak "
+                    f"{extracted['length_m']} x {extracted['width_m']} m alındı (gerçek ölçüyü girin)"
+                ]
 
     height_match = re.search(r"(?:tavan|yükseklik|height)[^\d]{0,15}(\d+(?:[.,]\d+)?)\s*m", lower)
     if height_match:
@@ -169,12 +197,14 @@ def _fallback_regex_parse(text: str) -> Dict[str, Any]:
                   "parça": "piece_ratio", "parca": "piece_ratio", "piece": "piece_ratio"}
     scrubbed = lower
     for m in list(re.finditer(
-        r"(?:%\s*|yüzde\s*)(\d+(?:[.,]\d+)?)\s*(?:oranında\s*)?(palet|koli|case|parça|parca|piece)", scrubbed
+        PCT_BEFORE, scrubbed
     )):
         extracted[ratio_keys[m.group(2)]] = float(m.group(1).replace(",", ".")) / 100.0
-    scrubbed = re.sub(
-        r"(?:%\s*|yüzde\s*)(\d+(?:[.,]\d+)?)\s*(?:oranında\s*)?(palet|koli|case|parça|parca|piece)", " ", scrubbed
-    )
+    scrubbed = re.sub(PCT_BEFORE, " ", scrubbed)
+    # "palet (%80)", "ağırlıklı palet %80", "palet yüzde 80"
+    for m in list(re.finditer(PCT_AFTER, scrubbed)):
+        extracted.setdefault(ratio_keys[m.group(1)], float(m.group(2).replace(",", ".")) / 100.0)
+    scrubbed = re.sub(PCT_AFTER, " ", scrubbed)
     for m in list(re.finditer(
         r"(palet|koli|parça|parca)\w*\s*(?:oranı|payı)[^\d]{0,8}(?:%|yüzde)?\s*(\d+(?:[.,]\d+)?)", scrubbed
     )):
@@ -211,7 +241,7 @@ def _fallback_regex_parse(text: str) -> Dict[str, Any]:
         extracted["total_storage_pallets"] = int(round(val))
 
     order_match = re.search(
-        r"(?:günlük|günde|daily)[^\d]{0,35}(\d+(?:[.,]\d+)?)\s*(bin\s*|k\b)?\s*(?:adet\s*)?(?:sipariş|order)",
+        r"(?:günlük|günde|gün\s*başına|gün\s*basina|her\s*gün|daily)[^\d]{0,35}(\d+(?:[.,]\d+)?)\s*(bin\s*|k\b)?\s*(?:adet\s*)?(?:sipariş|order)",
         lower,
     )
     if order_match:
@@ -414,6 +444,7 @@ def _build_warehouse_input(parsed: Dict[str, Any]) -> WarehouseInput:
         final_payload["case_ratio"] = 0.40
         final_payload["piece_ratio"] = 0.20
 
+    assumed.extend(parsed.get("_notes") or [])
     final_payload["assumed_fields"] = assumed
     return WarehouseInput(**final_payload)
 
