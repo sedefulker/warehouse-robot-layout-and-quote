@@ -74,7 +74,7 @@ class QuotePDF(FPDF):
             3.6,
             self.txt(
                 f"Tarih: {date_str} | Birim fiyatların bir kısmı yayınlanmış kaynaklara dayanır, kalanı varsayımdır (kaynak sütununa bakın); "
-                f"±%20 hedef banttır, gerçek bir teklifle doğrulanmadı. | Sayfa {self.page_no()}"
+                f"±%20 hedef banttır, gerçek bir teklifle doğrulanmadı. | Sayfa {self.page_no()}/{{nb}}"
             ),
             align="C",
         )
@@ -185,6 +185,7 @@ def generate_quote_pdf(
 
     company = load_company_config()
     pdf = QuotePDF(company)
+    pdf.alias_nb_pages()
     pdf.set_auto_page_break(auto=True, margin=18)
     pdf.add_page()
 
@@ -392,6 +393,37 @@ def generate_quote_pdf(
         pdf.ln(2)
         pdf.set_x(pdf.l_margin)
         pdf.multi_cell(0, 5, pdf.txt(" | ".join(x for x in (company.get("address"), company.get("contact")) if x)), new_x="LMARGIN", new_y="NEXT")
+
+    # Onay bölümü
+    pdf.ln(6)
+    if pdf.get_y() + 32 > pdf.page_break_trigger:
+        pdf.add_page()
+    pdf.set_font(pdf.font_family_name, "B", 11)
+    pdf.set_text_color(15, 23, 42)
+    pdf.cell(0, 7, pdf.txt("Onay"), new_x="LMARGIN", new_y="NEXT")
+    pdf.set_font(pdf.font_family_name, "", 9)
+    pdf.set_text_color(51, 65, 85)
+    pdf.multi_cell(
+        0,
+        5,
+        pdf.txt("Bu ön teklif, aşağıdaki taraflarca okunup kabul edildiğinde kesin tekliflendirme aşamasına geçilir."),
+        new_x="LMARGIN",
+        new_y="NEXT",
+    )
+    pdf.ln(3)
+    box_w = (pdf.epw - 8) / 2
+    y0 = pdf.get_y()
+    for i, title in enumerate((company["company_name"], "Müşteri")):
+        x = pdf.l_margin + i * (box_w + 8)
+        pdf.set_draw_color(148, 163, 184)
+        pdf.rect(x, y0, box_w, 22)
+        pdf.set_xy(x + 2, y0 + 1.5)
+        pdf.set_font(pdf.font_family_name, "B", 8.5)
+        pdf.cell(box_w - 4, 4.5, pdf.txt(title))
+        pdf.set_xy(x + 2, y0 + 17)
+        pdf.set_font(pdf.font_family_name, "", 7.5)
+        pdf.cell(box_w - 4, 4, pdf.txt("Ad Soyad / İmza / Tarih"))
+    pdf.set_y(y0 + 24)
 
     output_path.parent.mkdir(parents=True, exist_ok=True)
     pdf.output(str(output_path))
