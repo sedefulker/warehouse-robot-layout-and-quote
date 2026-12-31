@@ -80,7 +80,7 @@ Görevde istenen belgeler `docs/` klasöründedir:
 
 ## Demo Videosu
 
-Gazebo demosunun ekran kaydı `docs/gazebo_videosu.mp4` dosyasındadır (bir depo, bir ağır ve bir hafif robot).
+Open-RMF demosunun ekran kaydı `docs/gazebo_rmf_videosu.mp4` dosyasındadır: aracın ürettiği depoda, Open-RMF ile sürülen bir ağır ve bir hafif robot. Çalıştırma adımları aşağıdaki "Gazebo ve Open-RMF Demoları" bölümündedir.
 
 ## Referans Teklif Karşılaştırması
 
@@ -144,7 +144,6 @@ Bilinen sınırlar:
 - Robotların konumu Gazebo'nun adsız konum mesajından, en yakın önceki konumla eşleştirilerek izlenir. 0,5 m'den yakın duran robotlar karışabilir.
 - Pil simüle edilmez; görev dağıtımı basittir (sabit görevler).
 - **TusCore denenmedi:** gerçek API dokümanı elimde yok.
-- Gazebo bilgisayarımda gerçek zamandan yavaş çalıştı; Open-RMF ve köprü Gazebo saatini kullandığı için sonuçlar bozulmaz, süre uzar.
 - Rota ağı `.world` içindeki çarpışmalı nesnelere göre denetlenir; sığmayan yollar çıkarılır ve rapor yazılır.
 
 ## API Uç Noktaları
@@ -167,7 +166,7 @@ Bilinen sınırlar:
 
 ## Bilinen Sınırlar
 
-- **Fiyatlar kısmen doğrulandı.** `equipment_prices.csv` içinde `price_status` sütunu her satırın durumunu gösterir (`listing_verified`, `range_source`, `derived_from_listing`, `unverified`). 4 satır kaynaklı, 4 satır (şarj istasyonu, paketleme istasyonu, reach truck, TusCore lisansı) varsayımdır. Fiyatlar uluslararası (USD) ve Türkiye'ye uyarlanmadı. Kaynak linkleri aynı dosyadaki `source_url` sütunundadır.
+- **Fiyatlar kısmen doğrulandı.** `equipment_prices.csv` içinde `price_status` sütunu her satırın durumunu gösterir (`listing_verified`, `range_source`, `derived_from_listing`, `unverified`). 4 satır kaynaklı, 4 satır (şarj istasyonu, paketleme istasyonu, reach truck, TusCore lisansı) varsayımdır. Varsayılan fiyatlar uluslararası (USD) ve Türkiye'ye uyarlanmadı. Fiyat listesi `unit_price` ve `currency` sütunlarıyla yazılır; her satır kendi para biriminde (`TRY` ya da `USD`) olabilir, aynı dosyada karışık kullanılabilir. TRY satırları girilen kurla USD'ye çevrilir, kur yoksa açık bir hata verilir. EUR henüz desteklenmiyor. Eski biçim (`unit_price_usd` / `unit_price_try`) da çalışır. `backend/data/turkiye_fiyat_sablonu.csv` boş şablondur. `backend/data/turkiye_fiyat_listesi.csv` ise web sayfalarından alınan 3 TL fiyatı içerir: palet rafı (Rafex, KDV belirtilmemiş), ağır AMR (Akinoid, KDV dahil mi belli değil) ve paketleme istasyonu (Ares, KDV hariç); diğer satırlar USD kalır. Bunlar liste/başlangıç fiyatlarıdır, teklif değildir ve uygulama bunları kendiliğinden kullanmaz; arayüzden yüklenir. Gerçek TL fiyatları tedarikçi teklifi ya da Tusmec listesinden gelmelidir. Kaynak linkleri aynı dosyadaki `source_url` sütunundadır.
 - **Simülasyon modeli basit:** kabul akışında kalite kontrol ve tasnif yok, konveyör sabit gecikmeyle modellenir, operatörler simülasyonda kaynak değildir, forklift AMR'li senaryolarda dahil değildir, robot çarpışması ve şarj çevrimi modellenmez.
 - **TusCore:** gerçek API'si bilinmiyor. Araç yalnızca robot ve rota bilgisini içeren bir topoloji alanı üretir (`docs/MIMARI.md`).
 - **Kroki ve LLM yolları** gerçek kroki dosyalarıyla sınırlı denendi.
