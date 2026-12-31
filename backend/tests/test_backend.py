@@ -213,6 +213,35 @@ def test_try_prices_convert_with_fx_and_need_fx(tmp_path):
         load_price_catalog(csv, None)                                # C için kur yok
 
 
+def test_regex_parser_handles_common_phrasings_without_key(monkeypatch):
+    from app import llm_parser
+    monkeypatch.delenv("GEMINI_API_KEY", raising=False)
+    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
+    monkeypatch.setattr(llm_parser, "_llm_extract", lambda text: None)
+    parse = llm_parser.parse_rfq_text
+
+    w = parse("120 x 70 m merkez, 3 vardiya, ağırlıklı palet (%80), 12000 palet gözü, günde 6000 sipariş")
+    assert w.pallet_ratio == pytest.approx(0.8, abs=0.01) and w.total_storage_pallets == 12000
+
+    w = parse("30x20 metre, gün başına 1500 sipariş, ürünlerin yüzde 20'si palet")
+    assert w.daily_orders == 1500
+    assert w.pallet_ratio == pytest.approx(0.2, abs=0.01)
+    assert w.total_storage_pallets != 20          # "%20'si palet" depolama adedi sanılmamalı
+
+    w = parse("Her gün 3000 sipariş, ürünlerin %70'i palet, 80x50 m")
+    assert w.daily_orders == 3000 and w.pallet_ratio == pytest.approx(0.7, abs=0.01)
+
+    # Yalnızca alan verilirse ölçü 3:2 varsayımıyla türetilir ve varsayım olarak işaretlenir
+    w = parse("5000 m2 depo, 20 bin palet")
+    assert w.length_m * w.width_m == pytest.approx(5000, rel=0.02)
+    assert any("3:2" in a for a in w.assumed_fields)
+
+    # Okunamayan alan sessizce yanlış okunmaz: varsayılan olarak işaretlenir
+    w = parse("Depo 60x40 m, günde 8000 koli çıkış")
+    assert w.daily_orders == 2000
+    assert any("Günlük sipariş" in a for a in w.assumed_fields)
+
+
 def test_currency_column_mixed_prices(tmp_path):
     from app.sizing_engine import load_price_catalog
     csv = tmp_path / "karisik.csv"
