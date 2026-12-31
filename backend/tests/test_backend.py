@@ -5,6 +5,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 import ezdxf
+import pandas as pd
 import pytest
 from fastapi.testclient import TestClient
 
@@ -189,6 +190,104 @@ def test_tl_display_requires_fx_and_pdf_uses_tl(presets, tmp_path):
     out = generate_quote_pdf(q, tmp_path / "tl.pdf")
     text = " ".join(p.extract_text() for p in PdfReader(str(out)).pages)
     assert "Birim (TL)" in text and "TL" in text
+
+
+# ---- TL fiyat listesi ----
+
+def test_try_prices_convert_with_fx_and_need_fx(tmp_path):
+    from app.sizing_engine import load_price_catalog
+    csv = tmp_path / "tl.csv"
+    csv.write_text(
+        "code,name,category,unit,unit_price_try,unit_price_usd,annual_maintenance_rate,source_url,price_note\n"
+        "A,Kalem A,rack,unit,4500,100,0.03,,KDV hariç\n"
+        "B,Kalem B,rack,unit,,200,0.03,,\n"
+        "C,Kalem C,rack,unit,900,,0.03,,\n",
+        encoding="utf-8",
+    )
+    cat = load_price_catalog(csv, 45.0)
+    assert cat["A"]["unit_price_usd"] == pytest.approx(100.0)       # 4500 / 45
+    assert "TL liste fiyatı" in cat["A"]["price_source"] and "KDV hariç" in cat["A"]["price_source"]
+    assert cat["B"]["unit_price_usd"] == 200.0                       # TL boş: USD kullanılır
+    assert cat["C"]["unit_price_usd"] == pytest.approx(20.0)         # yalnızca TL
+    with pytest.raises(ValueError):
+        load_price_catalog(csv, None)                                # C için kur yok
+
+
+def test_currency_column_mixed_prices(tmp_path):
+    from app.sizing_engine import load_price_catalog
+    csv = tmp_path / "karisik.csv"
+    csv.write_text(
+        "code,name,category,unit,unit_price,currency,annual_maintenance_rate,source_url,price_note\n"
+        "A,Kalem A,rack,unit,4500,TRY,0.03,,KDV hariç\n"
+        "B,Kalem B,rack,unit,200,USD,0.03,,\n"
+        "C,Kalem C,rack,unit,900,TL,0.03,,\n",
+        encoding="utf-8",
+    )
+    cat = load_price_catalog(csv, 45.0)
+    assert cat["A"]["unit_price_usd"] == pytest.approx(100.0)   # 4500 TRY / 45
+    assert "KDV hariç" in cat["A"]["price_source"]
+    assert cat["B"]["unit_price_usd"] == 200.0                  # USD olduğu gibi
+    assert cat["C"]["unit_price_usd"] == pytest.approx(20.0)    # 'TL' = 'TRY'
+    with pytest.raises(ValueError):
+        load_price_catalog(csv, None)                           # TRY satırı için kur yok
+
+
+def test_currency_column_rejects_bad_currency(tmp_path):
+    from app.sizing_engine import load_price_catalog
+    csv = tmp_path / "eur.csv"
+    csv.write_text(
+        "code,name,category,unit,unit_price,currency,annual_maintenance_rate\n"
+        "A,Kalem A,rack,unit,100,EUR,0.03\n",
+        encoding="utf-8",
+    )
+    with pytest.raises(ValueError):
+        load_price_catalog(csv, 45.0)
+    # Para birimi boşsa da hata
+    csv.write_text(
+        "code,name,category,unit,unit_price,currency,annual_maintenance_rate\n"
+        "A,Kalem A,rack,unit,100,,0.03\n",
+        encoding="utf-8",
+    )
+    with pytest.raises(ValueError):
+        load_price_catalog(csv, 45.0)
+
+
+def test_try_template_uploads_and_quote_still_works(presets):
+    from app import main as m
+    data_dir = Path(__file__).resolve().parent.parent / "data"
+    template = data_dir / "turkiye_fiyat_sablonu.csv"
+    backup = m.CUSTOM_PRICE_FILE.read_bytes() if m.CUSTOM_PRICE_FILE.exists() else None
+    try:
+        r = client.post("/api/v1/upload-prices", files={"file": ("sablon.csv", template.read_bytes(), "text/csv")})
+        assert r.status_code == 200, r.text
+        q = client.post("/api/v1/generate-quote", json=dict(presets[0], fx_rate_try_per_usd=45)).json()
+        assert q["costs"]["capex_usd"] > 0
+        # Kaynaklı TL listesi de yüklenir ve kurla USD'ye çevrilir
+        filled = data_dir / "turkiye_fiyat_listesi.csv"
+        assert client.post("/api/v1/upload-prices", files={"file": ("tr.csv", filled.read_bytes(), "text/csv")}).status_code == 200
+        q2 = client.post("/api/v1/generate-quote", json=dict(presets[0], fx_rate_try_per_usd=45)).json()
+        assert q2["costs"]["capex_usd"] > 0
+        # Desteklenmeyen para birimi yüklemede reddedilir
+        df_eur = pd.read_csv(filled)
+        df_eur.loc[0, "currency"] = "EUR"
+        r_eur = client.post("/api/v1/upload-prices", files={"file": ("eur.csv", df_eur.to_csv(index=False).encode(), "text/csv")})
+        assert r_eur.status_code == 400
+        # currency sütunu olmadan 'unit_price' reddedilir
+        r_nocur = client.post("/api/v1/upload-prices", files={"file": ("nc.csv", pd.read_csv(filled).drop(columns=["currency"]).to_csv(index=False).encode(), "text/csv")})
+        assert r_nocur.status_code == 400
+        # Eski biçim (unit_price_usd) hâlâ yüklenebilir
+        legacy = "code,name,category,unit,unit_price_usd,annual_maintenance_rate\n" + "\n".join(
+            f"{c},x,k,u,10,0.03" for c in sorted(m.REQUIRED_EQUIPMENT_CODES)
+        ) + "\n"
+        assert client.post("/api/v1/upload-prices", files={"file": ("l.csv", legacy.encode(), "text/csv")}).status_code == 200
+        # Dosyada hiç fiyat kolonu yoksa reddedilir
+        bad = "code,name,category,unit,annual_maintenance_rate\nRACK_STD,x,rack,u,0.03\n"
+        assert client.post("/api/v1/upload-prices", files={"file": ("k.csv", bad.encode(), "text/csv")}).status_code == 400
+    finally:
+        if backup is None:
+            client.delete("/api/v1/upload-prices")
+        else:
+            m.CUSTOM_PRICE_FILE.write_bytes(backup)
 
 
 # ---- TCMB kur servisi ----
