@@ -45,7 +45,7 @@ GEMINI_API_KEY=anahtarınız
 LLM_MODEL=gemini-3.5-flash-lite
 ```
 
-Anahtar yoksa veya LLM çağrısı başarısız olursa metin okuma, yerleşik kural tabanlı (regex) yönteme döner. Bu durumda karmaşık cümleler eksik okunabilir. Kroki görselini okumak LLM gerektirir.
+Anahtar yoksa veya LLM çağrısı başarısız olursa metin okuma, yerleşik kural tabanlı (regex) yönteme döner. Bu yöntem yaygın yazımları okur ("3 vardiya", "%60 palet", "palet (%80)", "yüzde 20'si palet", "günde / gün başına / her gün N sipariş", "sipariş başına N satır"); yalnızca alan verilirse ("5000 m2") boy/en oranını 3:2 varsayar ve bunu belirtir. Başka yazımlar okunamaz; okunamayan her alan "varsayılan" listesinde görünür. Kroki görselini okumak LLM gerektirir.
 
 ```bash
 uvicorn app.main:app --reload --port 8000
