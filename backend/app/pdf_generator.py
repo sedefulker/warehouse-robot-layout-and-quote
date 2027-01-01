@@ -8,6 +8,27 @@ from app.company import load_company_config, logo_path, valid_until, format_quot
 from app.schemas import LayoutVariant, QuoteResponse
 
 
+def tr_num(value: float, decimals: int = 0) -> str:
+    """Türkçe sayı biçimi: 127.521.828,00 (binlik nokta, ondalık virgül)."""
+    return f"{value:,.{decimals}f}".replace(",", "\x00").replace(".", ",").replace("\x00", ".")
+
+
+def tr_compact(value: float, decimals: int = 1) -> str:
+    """Tam sayıysa ondalıksız, değilse en fazla `decimals` basamakla Türkçe biçimde yazar."""
+    if abs(value - round(value)) < 1e-9:
+        return tr_num(value, 0)
+    return tr_num(value, decimals)
+
+
+# BOM birim kodlarının Türkçe karşılıkları (bilinmeyen kod olduğu gibi yazılır)
+UNIT_LABELS_TR = {
+    "pallet_position": "palet gözü",
+    "meter": "metre",
+    "unit": "adet",
+    "robot_year": "robot/yıl",
+}
+
+
 def _sanitize_ascii(text: str) -> str:
     mapping = str.maketrans("ıİğĞüÜşŞöÖçÇ", "iIgGuUsSoOcC")
     return text.translate(mapping)
@@ -91,7 +112,7 @@ def _draw_bom_header(pdf: QuotePDF, col_widths: list[int], headers: list[str]) -
 
 def _draw_layout_schematic(pdf: QuotePDF, quote: QuoteResponse, variant: LayoutVariant) -> None:
     max_w = pdf.epw
-    max_h = 68.0
+    max_h = 60.0
     scale = min(max_w / quote.inputs.length_m, max_h / quote.inputs.width_m)
     draw_w = quote.inputs.length_m * scale
     draw_h = quote.inputs.width_m * scale
@@ -147,9 +168,9 @@ def _draw_layout_schematic(pdf: QuotePDF, quote: QuoteResponse, variant: LayoutV
         0,
         4.5,
         pdf.txt(
-            f"Bina: {quote.inputs.length_m}m x {quote.inputs.width_m}m | "
-            f"Ort. AMR Mesafesi: {variant.avg_travel_distance_m} m | "
-            f"Yerleşim Raf Kapasitesi: ~{est_positions:,} palet ({rack_meters} m raf)"
+            f"Bina: {tr_compact(quote.inputs.length_m)} m x {tr_compact(quote.inputs.width_m)} m | "
+            f"Ort. AMR Mesafesi: {tr_compact(variant.avg_travel_distance_m, 2)} m | "
+            f"Yerleşim Raf Kapasitesi: ~{tr_num(est_positions)} palet ({tr_compact(rack_meters)} m raf)"
         ),
         new_x="LMARGIN",
         new_y="NEXT",
@@ -196,9 +217,9 @@ def generate_quote_pdf(
     pdf.set_font(pdf.font_family_name, "", 9.5)
     pdf.set_text_color(71, 85, 105)
     summary_line = (
-        f"Ölçüler: {quote.inputs.length_m}m x {quote.inputs.width_m}m x {quote.inputs.clear_height_m}m | "
-        f"Hedef Stok: {quote.inputs.total_storage_pallets:,} Palet | "
-        f"Günlük Sipariş: {quote.inputs.daily_orders:,} | "
+        f"Ölçüler: {tr_compact(quote.inputs.length_m)} m x {tr_compact(quote.inputs.width_m)} m x {tr_compact(quote.inputs.clear_height_m)} m | "
+        f"Hedef Stok: {tr_num(quote.inputs.total_storage_pallets)} Palet | "
+        f"Günlük Sipariş: {tr_num(quote.inputs.daily_orders)} | "
         f"Varyant: {chosen_variant.variant_name.upper()}"
     )
     pdf.cell(0, 6, pdf.txt(summary_line), new_x="LMARGIN", new_y="NEXT")
@@ -232,7 +253,7 @@ def generate_quote_pdf(
 
     pdf.set_font(pdf.font_family_name, "", 9.5)
     roi_text = (
-        f"{active_costs.roi_years} Yıl (Artımlı otomasyon yatırımı / net OPEX tasarrufu)"
+        f"{tr_compact(active_costs.roi_years)} Yıl (artımlı otomasyon yatırımı / yıllık net OPEX tasarrufu)"
         if active_costs.roi_years
         else "Hesaplanmadı (Manuel mod veya net tasarruf negatif)"
     )
@@ -240,27 +261,27 @@ def generate_quote_pdf(
     tl_mode = quote.inputs.display_currency == "TRY" and bool(fx)
 
     def money(usd: float, decimals: int = 0) -> str:
-        return f"{usd * fx:,.{decimals}f} TL" if tl_mode else f"${usd:,.{decimals}f}"
+        return f"{tr_num(usd * fx, decimals)} TL" if tl_mode else f"${tr_num(usd, decimals)}"
 
     def usd_note(usd: float) -> str:
-        return f" (≈ ${usd:,.0f})" if tl_mode else ""
+        return f" (≈ ${tr_num(usd)})" if tl_mode else ""
 
     cost_rows = [
         ("Tahmini Toplam Yatırım (CAPEX):", money(active_costs.capex_usd, 2) + usd_note(active_costs.capex_usd)),
         ("Hedef Bant ±%20 (doğrulanmadı):", f"{money(active_costs.capex_min_usd)} - {money(active_costs.capex_max_usd)}"),
         ("Artımlı Otomasyon Yatırımı:", money(active_costs.incremental_automation_capex_usd, 2)),
         ("Tahmini Yıllık İşletme Gideri (OPEX):", money(active_costs.annual_opex_usd, 2) + " / yıl" + usd_note(active_costs.annual_opex_usd)),
-        ("Tahmini Geri Dönüş Süresi (ROI):", roi_text),
+        ("Tahmini Geri Ödeme Süresi:", roi_text),
     ]
     if fx:
         fx_src = (
             f"TCMB döviz satış kuru, {quote.inputs.fx_date}" if quote.inputs.fx_source == "tcmb" and quote.inputs.fx_date
             else "elle girilen"
         )
-        cost_rows.insert(1, ("Kur:", f"1 USD = {fx:,.2f} TL ({fx_src})"))
+        cost_rows.insert(1, ("Kur:", f"1 USD = {tr_num(fx, 2)} TL ({fx_src})"))
     if fx and not tl_mode:
-        cost_rows.insert(3, ("CAPEX (TL karşılığı):", f"{active_costs.capex_usd * fx:,.0f} TL"))
-        cost_rows.append(("OPEX (TL karşılığı):", f"{active_costs.annual_opex_usd * fx:,.0f} TL / yıl"))
+        cost_rows.insert(3, ("CAPEX (TL karşılığı):", f"{tr_num(active_costs.capex_usd * fx)} TL"))
+        cost_rows.append(("OPEX (TL karşılığı):", f"{tr_num(active_costs.annual_opex_usd * fx)} TL / yıl"))
     if getattr(active_costs, "labor_cost_basis", ""):
         cost_rows.append(("İşçilik varsayımı:", active_costs.labor_cost_basis))
     for label, val in cost_rows:
@@ -276,7 +297,7 @@ def generate_quote_pdf(
     pdf.set_font(pdf.font_family_name, "B", 11)
     pdf.cell(0, 7, pdf.txt("2. Ekipman ve Yazılım Listesi (BOM)"), new_x="LMARGIN", new_y="NEXT")
 
-    col_widths = [23, 65, 20, 20, 22, 30] if quote.inputs.display_currency == "TRY" and quote.inputs.fx_rate_try_per_usd else [23, 73, 20, 20, 20, 24]
+    col_widths = [27, 61, 20, 20, 22, 30] if quote.inputs.display_currency == "TRY" and quote.inputs.fx_rate_try_per_usd else [27, 69, 20, 20, 20, 24]
     cur_label = "TL" if tl_mode else "$"
     k = fx if tl_mode else 1.0
     headers = ["Kod", "Ekipman / Kalem", "Miktar", "Birim", f"Birim ({cur_label})", f"Toplam ({cur_label})"]
@@ -294,10 +315,11 @@ def generate_quote_pdf(
         clean_name = item.name if len(item.name) <= 44 else item.name[:41] + "..."
         pdf.cell(col_widths[0], 6.5, pdf.txt(item.code), border=1, fill=fill)
         pdf.cell(col_widths[1], 6.5, pdf.txt(clean_name), border=1, fill=fill)
-        pdf.cell(col_widths[2], 6.5, f"{item.quantity:,.1f}", border=1, fill=fill, align="R")
-        pdf.cell(col_widths[3], 6.5, pdf.txt(item.unit), border=1, fill=fill, align="C")
-        pdf.cell(col_widths[4], 6.5, f"{item.unit_price_usd * k:,.0f}", border=1, fill=fill, align="R")
-        pdf.cell(col_widths[5], 6.5, f"{item.total_price_usd * k:,.0f}", border=1, fill=fill, align="R")
+        no_price = item.unit_price_usd == 0 and item.total_price_usd == 0
+        pdf.cell(col_widths[2], 6.5, tr_compact(item.quantity), border=1, fill=fill, align="R")
+        pdf.cell(col_widths[3], 6.5, pdf.txt(UNIT_LABELS_TR.get(item.unit, item.unit)), border=1, fill=fill, align="C")
+        pdf.cell(col_widths[4], 6.5, "dahil" if no_price else tr_num(item.unit_price_usd * k), border=1, fill=fill, align="R")
+        pdf.cell(col_widths[5], 6.5, "dahil" if no_price else tr_num(item.total_price_usd * k), border=1, fill=fill, align="R")
         pdf.ln()
 
     pdf.set_fill_color(226, 232, 240)
@@ -327,8 +349,8 @@ def generate_quote_pdf(
         0,
         6,
         pdf.txt(
-            f"Pik Hedef: {active_sim.target_hourly_orders} sip/sa | "
-            f"Sürdürülebilir Kapasite (%85 sınır): {active_sim.hourly_order_capacity} sip/sa | "
+            f"Pik Hedef: {tr_compact(active_sim.target_hourly_orders)} sip/sa | "
+            f"Sürdürülebilir Kapasite (%85 sınır): {tr_compact(active_sim.hourly_order_capacity)} sip/sa | "
             f"Durum: {status_str}"
         ),
         new_x="LMARGIN",
@@ -339,7 +361,7 @@ def generate_quote_pdf(
         6,
         pdf.txt(
             f"Birincil Darboğaz: {active_sim.bottleneck_resource} | "
-            f"Ort. Kuyruk Bekleme: {active_sim.avg_wait_time_sec} sn | P95 Bekleme: {active_sim.p95_wait_time_sec} sn"
+            f"Ort. Kuyruk Bekleme: {tr_compact(active_sim.avg_wait_time_sec)} sn | P95 Bekleme: {tr_compact(active_sim.p95_wait_time_sec)} sn"
         ),
         new_x="LMARGIN",
         new_y="NEXT",
@@ -381,7 +403,7 @@ def generate_quote_pdf(
     terms = [
         f"Geçerlilik: {valid_to:%d.%m.%Y} tarihine kadar ({company['validity_days']} gün).",
     ] + ([
-        f"Tutarlar 1 USD = {fx:,.2f} TL kuruyla TL'ye çevrilmiştir; hesaplar USD bazlıdır ve kur değişirse tutarlar değişir.",
+        f"Tutarlar 1 USD = {tr_num(fx, 2)} TL kuruyla TL'ye çevrilmiştir; hesaplar USD bazlıdır ve kur değişirse tutarlar değişir.",
     ] if tl_mode else []) + [
         f"Ödeme: {company['payment_terms']}",
         f"Teslim: {company['delivery_terms']}",
@@ -395,8 +417,8 @@ def generate_quote_pdf(
         pdf.multi_cell(0, 5, pdf.txt(" | ".join(x for x in (company.get("address"), company.get("contact")) if x)), new_x="LMARGIN", new_y="NEXT")
 
     # Onay bölümü
-    pdf.ln(6)
-    if pdf.get_y() + 32 > pdf.page_break_trigger:
+    pdf.ln(4)
+    if pdf.get_y() + 30 > pdf.page_break_trigger:
         pdf.add_page()
     pdf.set_font(pdf.font_family_name, "B", 11)
     pdf.set_text_color(15, 23, 42)
@@ -416,14 +438,14 @@ def generate_quote_pdf(
     for i, title in enumerate((company["company_name"], "Müşteri")):
         x = pdf.l_margin + i * (box_w + 8)
         pdf.set_draw_color(148, 163, 184)
-        pdf.rect(x, y0, box_w, 22)
+        pdf.rect(x, y0, box_w, 19)
         pdf.set_xy(x + 2, y0 + 1.5)
         pdf.set_font(pdf.font_family_name, "B", 8.5)
         pdf.cell(box_w - 4, 4.5, pdf.txt(title))
-        pdf.set_xy(x + 2, y0 + 17)
+        pdf.set_xy(x + 2, y0 + 14.5)
         pdf.set_font(pdf.font_family_name, "", 7.5)
         pdf.cell(box_w - 4, 4, pdf.txt("Ad Soyad / İmza / Tarih"))
-    pdf.set_y(y0 + 24)
+    pdf.set_y(y0 + 21)
 
     output_path.parent.mkdir(parents=True, exist_ok=True)
     pdf.output(str(output_path))

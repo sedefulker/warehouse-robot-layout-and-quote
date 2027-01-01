@@ -28,11 +28,9 @@ TARGET_AMR_UTILIZATION = 0.78       # M/G/c kuyruk kararlılığı ve P95 <= 180
 
 # Finansal referans sabitleri
 ENGINEERING_INSTALL_RATE = 0.12     # Kurulum, saha haritalama ve devreye alma oranı
-ANNUAL_OPERATOR_COST_USD = 14500.0  # Kur girilmezse kullanılan yıllık operatör maliyeti (USD, kaynaksız varsayım)
-# Kur girilirse işçilik TL bazlı hesaplanır: 2026 asgari ücretin işveren maliyeti, "diğer sektörler",
-# 2 puan SGK indirimli, aylık 40.214,03 TL x 12. Kaynak: PwC Türkiye (26 Aralık 2025).
-# Bu bir TABAN değerdir; depo operatörleri çoğu zaman asgari ücretin üstünde kazanır.
-ANNUAL_OPERATOR_COST_TRY = 482568.36
+ANNUAL_OPERATOR_COST_USD = 14500.0  # Yıllık operatör maliyeti (USD, kaynaksız varsayım; kurdan bağımsız)
+# Karşılaştırma için (hesapta KULLANILMAZ): 2026 asgari ücretin işveren maliyeti yıllık 482.568,36 TL
+# (PwC Türkiye, 26 Aralık 2025). Kurla 45 TL/USD'de yaklaşık 10.700 USD eder; 14.500 USD bunun üstünde bir varsayımdır.
 WORKING_DAYS_PER_YEAR = 300         # Yıllık aktif operasyon günü
 
 # Manuel (temel) operasyon verim varsayımları. Kaynaksız, kaba kabuller.
@@ -367,12 +365,10 @@ def calculate_sizing_and_cost(
         * ELECTRICITY_RATE_USD_KWH,
         2,
     )
-    fx_rate = data.fx_rate_try_per_usd
-    operator_cost_usd = ANNUAL_OPERATOR_COST_TRY / fx_rate if fx_rate else ANNUAL_OPERATOR_COST_USD
+    operator_cost_usd = ANNUAL_OPERATOR_COST_USD
     labor_cost_basis = (
-        f"Operatör maliyeti: asgari ücret işveren maliyeti {ANNUAL_OPERATOR_COST_TRY:,.0f} TL/yıl, kur {fx_rate:g} TL/USD"
-        if fx_rate
-        else f"Operatör maliyeti: varsayım {ANNUAL_OPERATOR_COST_USD:,.0f} USD/yıl (kur girilmedi)"
+        "Operatör maliyeti: varsayım 14.500 USD/yıl (kaynaksız; kurdan bağımsız, "
+        "yaklaşık 10.700 USD olan asgari ücret işveren maliyetinin üstünde)"
     )
     annual_labor_usd = round(operators_per_shift * data.shifts_per_day * operator_cost_usd, 2)
     annual_opex_usd = round(
@@ -419,7 +415,7 @@ def calculate_sizing_and_cost(
         incremental_automation_capex_usd=incremental_automation_capex,
         annual_opex_usd=annual_opex_usd,
         roi_years=roi_years,
-        fx_rate_try_per_usd=fx_rate,
+        fx_rate_try_per_usd=data.fx_rate_try_per_usd,
         labor_cost_basis=labor_cost_basis,
     )
 

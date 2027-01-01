@@ -9,7 +9,6 @@
   "delivery_terms": "Teslim süresi ve şartları kesin tekliflendirme aşamasında bildirilecektir.",
   "notes": [
     "Bu belge ön tekliftir; saha keşfi ve tedarikçi teklifleri alınmadan bağlayıcı değildir.",
-    "Hesaplar USD bazlıdır; TL tutarlar yalnızca kullanıcının girdiği kurla çevrilir. Kaynak fiyatların KDV durumu çoğunlukla belirtilmemiştir; kesin teklifte netleştirilir.",
-    "Bu bölümdeki koşullar taslaktır; Tusmec onayından sonra backend/data/company.json içinde güncellenir."
+    "Kaynak fiyatların KDV durumu çoğunlukla belirtilmemiştir; kesin teklifte netleştirilir."
   ]
 }
