@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import {
   AlertTriangle,
   Box,
@@ -157,6 +157,7 @@ export default function App() {
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [savedOpen, setSavedOpen] = useState(false);
+  const latestQuoteRequest = useRef(0);
 
   const refreshHealth = () => {
     fetch(`${API_BASE}/api/v1/health`)
@@ -205,29 +206,9 @@ export default function App() {
     setStatusMsg(`TCMB kuru alındı: 1 $ = ${fx.rate} ₺ (${fx.date})${fx.stale ? " - son bilinen kur, TCMB'ye ulaşılamadı" : ""}. Teklifi yeniden hesaplayın.`);
   };
 
-  useEffect(() => {
-    refreshHealth();
-    fetch(`${API_BASE}/api/v1/presets`)
-      .then((r) => r.json())
-      .then((data) => setPresets(data))
-      .catch(() => {});
-    // Teklif hemen hesaplanır; kur gelirse TL ile yeniden hesaplanır (kur gecikse bile ekran beklemez).
-    runQuote(INITIAL_INPUT);
-    fetchFx().then((fx) => {
-      if (!fx) return;
-      const init: WarehouseInput = {
-        ...INITIAL_INPUT,
-        fx_rate_try_per_usd: fx.rate,
-        fx_source: "tcmb",
-        fx_date: fx.date,
-        display_currency: "TRY",
-      };
-      setForm(init);
-      runQuote(init);
-    });
-  }, []);
-
   const runQuote = async (payload: WarehouseInput) => {
+    // Üst üste gelen isteklerde (ör. açılışta önce USD, sonra TCMB kuruyla TL) yalnızca en son isteğin sonucu gösterilir.
+    const requestId = ++latestQuoteRequest.current;
     setLoading(true);
     setErrorMsg(null);
     try {
@@ -251,15 +232,39 @@ export default function App() {
         throw new Error(detail);
       }
       const data: QuoteResponse = await res.json();
+      if (requestId !== latestQuoteRequest.current) return; // daha yeni bir istek başlamış
       setQuote(data);
       setApiConnected(true);
     } catch (err: any) {
+      if (requestId !== latestQuoteRequest.current) return;
       if (err instanceof TypeError) setApiConnected(false);
       setErrorMsg(err.message || "Bağlantı hatası. FastAPI sunucusunun çalıştığından emin olun.");
     } finally {
-      setLoading(false);
+      if (requestId === latestQuoteRequest.current) setLoading(false);
     }
   };
+
+  useEffect(() => {
+    refreshHealth();
+    fetch(`${API_BASE}/api/v1/presets`)
+      .then((r) => r.json())
+      .then((data) => setPresets(data))
+      .catch(() => {});
+    // Teklif hemen hesaplanır; kur gelirse TL ile yeniden hesaplanır (kur gecikse bile ekran beklemez).
+    runQuote(INITIAL_INPUT);
+    fetchFx().then((fx) => {
+      if (!fx) return;
+      const init: WarehouseInput = {
+        ...INITIAL_INPUT,
+        fx_rate_try_per_usd: fx.rate,
+        fx_source: "tcmb",
+        fx_date: fx.date,
+        display_currency: "TRY",
+      };
+      setForm(init);
+      runQuote(init);
+    });
+  }, []);
 
   const handleParseRFQ = async () => {
     setLoading(true);
@@ -903,7 +908,7 @@ export default function App() {
                       ? `TCMB döviz satış kuru, ${form.fx_date}. İsterseniz elle değiştirebilirsiniz.`
                       : form.fx_source === "manual"
                         ? "Elle girilen kur."
-                        : "Kur girilirse işçilik asgari ücret bazlı TL ile hesaplanır ve tutarlar TL gösterilir."}{" "}
+                        : "Kur girilirse tutarlar TL olarak da gösterilir; USD hesabı değişmez."}{" "}
                     Değişiklikten sonra teklifi yeniden hesaplayın.
                   </p>
                 </div>
