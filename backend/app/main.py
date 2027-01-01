@@ -1,5 +1,7 @@
 import io
+import logging
 import math
+import os
 import threading
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -44,8 +46,6 @@ REQUIRED_EQUIPMENT_CODES = {
     "TUSCORE_LIC",
 }
 
-import logging
-
 logger = logging.getLogger("uvicorn.error")
 
 @asynccontextmanager
@@ -62,13 +62,32 @@ app = FastAPI(
     description="Üreticiden bağımsız 3PL depo boyutlandırma, kapalı döngü SimPy simülasyonu ve TusCore/Gazebo sahne üreteci.",
 )
 
+# CORS: varsayılan olarak yalnızca yerel geliştirme adresleri (localhost / 127.0.0.1, her port) kabul edilir.
+# Arayüz backend'ten sunulduğunda (frontend/dist) aynı kaynak olduğu için CORS gerekmez.
+# Başka bir adresten erişim gerekirse CORS_ORIGINS ortam değişkenine virgülle ayırarak yazın.
+_extra_origins = [o.strip() for o in os.getenv("CORS_ORIGINS", "").split(",") if o.strip()]
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
-    allow_credentials=True,
+    allow_origins=_extra_origins,
+    allow_origin_regex=r"^https?://(localhost|127\.0\.0\.1)(:\d+)?$",
+    allow_credentials=False,
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+# Yüklenen dosyalar (RFQ, kroki, fiyat listesi) için en büyük boyut
+MAX_UPLOAD_BYTES = 10 * 1024 * 1024
+
+
+async def _read_upload(file: UploadFile) -> bytes:
+    """Yüklenen dosyayı okur; MAX_UPLOAD_BYTES'ı aşarsa 413 döner (tamamını belleğe almaz)."""
+    raw = await file.read(MAX_UPLOAD_BYTES + 1)
+    if len(raw) > MAX_UPLOAD_BYTES:
+        raise HTTPException(
+            status_code=413,
+            detail=f"Dosya çok büyük (en fazla {MAX_UPLOAD_BYTES // (1024 * 1024)} MB).",
+        )
+    return raw
 
 
 class RFQTextRequest(BaseModel):
@@ -254,7 +273,7 @@ def parse_rfq_endpoint(payload: RFQTextRequest) -> WarehouseInput:
 
 @app.post("/api/v1/parse-rfq-file", response_model=WarehouseInput)
 async def parse_rfq_file_endpoint(file: UploadFile = File(...)) -> WarehouseInput:
-    raw = await file.read()
+    raw = await _read_upload(file)
     extracted = extract_text_from_document(file.filename or "rfq.txt", raw)
     if not extracted.strip():
         raise HTTPException(status_code=400, detail="Yüklenen RFQ dosyasından metin okunamadı.")
@@ -266,7 +285,7 @@ async def parse_floorplan_endpoint(
     file: UploadFile = File(...),
     notes: str = Form(default=""),
 ) -> WarehouseInput:
-    raw = await file.read()
+    raw = await _read_upload(file)
     name = (file.filename or "floorplan.png").lower()
     if not name.endswith((".png", ".jpg", ".jpeg", ".webp", ".pdf", ".dxf", ".dwg")):
         raise HTTPException(status_code=400, detail="Desteklenen kroki biçimleri: PNG, JPG, WEBP, PDF, DXF.")
@@ -354,7 +373,7 @@ async def upload_custom_prices(file: UploadFile = File(...)) -> Dict[str, str]:
     if not (fname.endswith(".csv") or fname.endswith(".xlsx") or fname.endswith(".xls")):
         raise HTTPException(status_code=400, detail="Yalnızca .csv, .xlsx veya .xls fiyat listeleri kabul edilir.")
 
-    raw_bytes = await file.read()
+    raw_bytes = await _read_upload(file)
     try:
         if fname.endswith(".csv"):
             df = pd.read_csv(io.BytesIO(raw_bytes))
