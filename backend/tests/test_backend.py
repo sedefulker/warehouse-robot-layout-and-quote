@@ -106,19 +106,17 @@ def test_regex_parser_reads_shift_lines_and_pallet_ratio(monkeypatch):
     assert w.total_storage_pallets != 60
 
 
-def test_fx_rate_switches_labor_to_try_basis(presets):
-    """Kur girilince işçilik TL bazlı hesaplanır, tutarlar kura göre değişir ve PDF üretilir."""
+def test_fx_rate_does_not_change_usd_results(presets):
+    """Kur yalnızca gösterimi değiştirir; USD sonuçları (OPEX, ROI) kurdan bağımsız olmalı."""
     base = dict(presets[1])
     without = client.post("/api/v1/generate-quote", json=base).json()
     with_fx = client.post("/api/v1/generate-quote", json={**base, "fx_rate_try_per_usd": 40.0}).json()
     assert without["costs"]["fx_rate_try_per_usd"] is None
     assert with_fx["costs"]["fx_rate_try_per_usd"] == 40.0
-    assert "TL/yıl" in with_fx["costs"]["labor_cost_basis"]
-    # 482.568 TL / 40 = ~12.064 USD < 14.500 USD varsayımı: kur girilince OPEX düşmeli
-    assert with_fx["costs"]["annual_opex_usd"] < without["costs"]["annual_opex_usd"]
-    # Daha yüksek kur işçiliği ucuzlatır
-    cheaper = client.post("/api/v1/generate-quote", json={**base, "fx_rate_try_per_usd": 80.0}).json()
-    assert cheaper["costs"]["annual_opex_usd"] < with_fx["costs"]["annual_opex_usd"]
+    assert "14.500" in with_fx["costs"]["labor_cost_basis"]
+    for key in ("annual_opex_usd", "capex_min_usd", "roi_years"):
+        assert with_fx["costs"][key] == without["costs"][key], key
+
 
 # ---- Kayıtlı teklifler ve kurumsal PDF ----
 
@@ -359,3 +357,30 @@ def test_fx_endpoint(monkeypatch):
     assert client.get("/api/v1/fx-rate").json()["rate"] == 48.0
     monkeypatch.setattr(fx_service, "get_usd_try_rate", lambda *a, **k: None)
     assert client.get("/api/v1/fx-rate").status_code == 503
+
+# ---- Güvenlik ve PDF biçimi ----
+
+def test_cors_allows_localhost_any_port_but_not_foreign_origin():
+    ok = client.options("/api/v1/presets", headers={"Origin": "http://localhost:5174", "Access-Control-Request-Method": "GET"})
+    assert ok.headers.get("access-control-allow-origin") == "http://localhost:5174"
+    bad = client.options("/api/v1/presets", headers={"Origin": "https://evil.example", "Access-Control-Request-Method": "GET"})
+    assert "access-control-allow-origin" not in bad.headers
+
+
+def test_upload_over_10mb_is_rejected():
+    big = b"x" * (10 * 1024 * 1024 + 1)
+    for url in ("/api/v1/parse-rfq-file", "/api/v1/parse-floorplan", "/api/v1/upload-prices"):
+        r = client.post(url, files={"file": ("buyuk.csv", big, "text/csv")})
+        assert r.status_code == 413, url
+
+
+def test_pdf_uses_turkish_number_format_and_no_dev_note(presets, tmp_path):
+    from pypdf import PdfReader
+    from app.pdf_generator import generate_quote_pdf, tr_num
+    from app.schemas import QuoteResponse
+    assert tr_num(127521828, 2) == "127.521.828,00"
+    q = QuoteResponse.model_validate(client.post("/api/v1/generate-quote", json=presets[0]).json())
+    text = " ".join(p.extract_text() for p in PdfReader(str(generate_quote_pdf(q, tmp_path / "f.pdf"))).pages)
+    assert "company.json" not in text
+    assert "Tahmini Geri" in text
+    assert "palet" in text.lower()
