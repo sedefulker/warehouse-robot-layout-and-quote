@@ -11,7 +11,9 @@ Girdi (form / serbest metin / RFQ dosyası / kroki)
    -> layout_engine.py   : ızgara tabanlı 2D yerleşim, 3 varyant, yol ağı (düğüm/kenar), robot konumları
    -> simpy_engine.py    : SimPy ayrık olay simülasyonu; kapasite, kuyruk, darboğaz
    -> main.py            : kapalı döngü (BOM -> SimPy -> darboğaz ekipmanı artır -> tekrar) ve REST API
-   -> pdf_generator.py   : müşteriye PDF teklif
+   -> pdf_generator.py   : müşteriye PDF teklif (Türkçe sayı biçimi)
+   -> fx_service.py      : TCMB USD/TL kuru (önbellekli)
+   -> quote_store.py     : kayıtlı teklifler (JSON); company.py: firma/teklif no ayarları (company.json)
    -> gazebo_exporter.py : Gazebo (gz sim) .world dosyası
 Arayüz: React (frontend/) -> 2D Canvas, 3D Three.js, BOM, SimPy sekmeleri
 ```
@@ -23,7 +25,10 @@ LLM değil `sizing_engine.py` üretir. DXF kroki LLM gerektirmez, geometriden ok
 
 | Uç | Görev |
 |---|---|
+| GET /api/v1/health | sağlık kontrolü |
 | GET /api/v1/presets | 3 hazır örnek senaryo |
+| GET /api/v1/fx-rate | TCMB USD/TL kuru (alınamazsa 503) |
+| POST/GET /api/v1/quotes, GET /quotes/compare, GET/DELETE /quotes/{id} | teklifi kaydet, listele, karşılaştır, aç, sil |
 | POST /api/v1/parse-rfq, /parse-rfq-file | metin / dosya -> WarehouseInput |
 | POST /api/v1/parse-floorplan | PNG, JPG, WEBP, PDF, DXF kroki -> WarehouseInput (DWG desteklenmez) |
 | POST /api/v1/generate-quote | WarehouseInput -> QuoteResponse |

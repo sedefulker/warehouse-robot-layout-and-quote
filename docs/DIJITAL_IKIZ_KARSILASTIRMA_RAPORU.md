@@ -1,6 +1,4 @@
-# Dijital İkiz Araçları Karşılaştırması
-
-Senaryo 2
+# Dijital İkiz Araçları Karşılaştırması (Senaryo 2)
 
 ## Nasıl hazırladım
 

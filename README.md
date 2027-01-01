@@ -26,14 +26,14 @@ Bu proje, Tusmec Karma Robot Teknolojileri A.Ş. staj görevi için hazırlandı
 
 ## Kurulum
 
-Gereksinimler: Python 3 ve Node.js. (Gazebo ve Open-RMF demoları için ayrıca Linux/WSL, ROS 2 ve Gazebo gerekir; aşağıya bakın.)
+Gereksinimler: Python 3.12 ve Node.js 22 (GitHub Actions'ta bu sürümlerle test edilir). (Gazebo ve Open-RMF demoları için ayrıca Linux/WSL, ROS 2 ve Gazebo gerekir; aşağıya bakın.)
 
 ### Backend
 
 ```bash
 cd backend
 python -m venv venv
-venv\Scripts\activate          # Windows
+venv\Scripts\Activate.ps1      # Windows PowerShell
 # source venv/bin/activate     # Linux / WSL / macOS
 pip install -r requirements.txt
 ```
@@ -68,7 +68,7 @@ cd backend
 pytest
 ```
 
-Testler 3 hazır senaryoyu, simülasyonun aynı girdide aynı sonucu vermesini, konveyör şeridini, PDF ve Gazebo çıktısını, DXF okumayı ve `.dwg` reddini, kayıtlı teklifleri, kur servisini, yerleşimdeki yolların robot için sürülebilir olmasını, kapalı döngü denetleyicisini ve Open-RMF araçlarını (harita üretimi, yol izleme, yakınlık freni) kontrol eder. GitHub Actions'ta her push'ta backend testleri ve frontend derlemesi (`npm run build`) çalışır.
+Testlerin çalışması yaklaşık 1–3 dakika sürer (simülasyon içerir). Testler 3 hazır senaryoyu, simülasyonun aynı girdide aynı sonucu vermesini, konveyör şeridini, PDF ve Gazebo çıktısını, DXF okumayı ve `.dwg` reddini, kayıtlı teklifleri, kur servisini, yerleşimdeki yolların robot için sürülebilir olmasını, kapalı döngü denetleyicisini ve Open-RMF araçlarını (harita üretimi, yol izleme, yakınlık freni) kontrol eder. GitHub Actions'ta her push'ta backend testleri ve frontend derlemesi (`npm run build`) çalışır.
 
 ## Raporlar
 
@@ -106,7 +106,9 @@ Yıllık OPEX (araç ve referans):
 | 2 | 1.097.765 USD | 1.760.973 USD | -%37,7 |
 | 3 | 783.911 USD | 755.734 USD | +%3,7 |
 
-CAPEX'te yalnızca Senaryo 1 ±%20 bandının içinde; Senaryo 2 bandın hemen dışında (-%20,8), Senaryo 3 çok dışında. OPEX'te Senaryo 1 ve 3 bandın içinde, Senaryo 2 dışında. Senaryo 3'te CAPEX farkının temel nedeni, referansta kullandığım AMR sayısı kuralının araçtan çok daha fazla robot çıkarmasıdır (118 ağır AMR, araçta 39). Bu kural benim basit varsayımım, bir ölçüm değil. İşçilik maliyeti varsayımı doğrulanmamıştır. Referansı araca uydurmak için değiştirmedim; sapmalar olduğu gibi bırakıldı. Kesin sonuç için gerçek bir tedarikçi veya Tusmec örnek teklifi gerekir.
+USD sonuçları kurdan bağımsızdır; kur yalnızca TL gösterimini değiştirir.
+
+CAPEX'te yalnızca Senaryo 1 ±%20 bandının içinde; Senaryo 2 bandın hemen dışında (-%20,8), Senaryo 3 çok dışında. OPEX'te Senaryo 1 ve 3 bandın içinde, Senaryo 2 dışında. Senaryo 3'te ağır AMR sayısı araçta 39, referansta 118'dir. Fark iki varsayım farkından gelir: (1) referans giriş (inbound) akışını tam sayar, araç SimPy'de giriş akışını çıkış akışının %35'i kadar modeller (yaklaşık ×2); (2) referans robot başına saatte yaklaşık 10, araç yaklaşık 15 taşıma varsayar (yaklaşık ×1,5). İki tarafın da değeri ölçüm değil varsayımdır; hangisinin doğru olduğunu ancak gerçek bir tedarikçi teklifi gösterir. İşçilik maliyeti varsayımı doğrulanmamıştır. Referansı araca uydurmak için değiştirmedim; sapmalar olduğu gibi bırakıldı. Kesin sonuç için gerçek bir tedarikçi veya Tusmec örnek teklifi gerekir.
 
 ## Gazebo ve Open-RMF Demoları
 
@@ -166,7 +168,13 @@ Bilinen sınırlar:
 
 ## Bilinen Sınırlar
 
-- **Fiyatlar kısmen doğrulandı.** `equipment_prices.csv` içinde `price_status` sütunu her satırın durumunu gösterir (`listing_verified`, `range_source`, `derived_from_listing`, `unverified`). 4 satır kaynaklı, 4 satır (şarj istasyonu, paketleme istasyonu, reach truck, TusCore lisansı) varsayımdır. Varsayılan fiyatlar uluslararası (USD) ve Türkiye'ye uyarlanmadı. Fiyat listesi `unit_price` ve `currency` sütunlarıyla yazılır; her satır kendi para biriminde (`TRY` ya da `USD`) olabilir, aynı dosyada karışık kullanılabilir. TRY satırları girilen kurla USD'ye çevrilir, kur yoksa açık bir hata verilir. EUR henüz desteklenmiyor. Eski biçim (`unit_price_usd` / `unit_price_try`) da çalışır. `backend/data/turkiye_fiyat_sablonu.csv` boş şablondur. `backend/data/turkiye_fiyat_listesi.csv` ise web sayfalarından alınan 3 TL fiyatı içerir: palet rafı (Rafex, KDV belirtilmemiş), ağır AMR (Akinoid, KDV dahil mi belli değil) ve paketleme istasyonu (Ares, KDV hariç); diğer satırlar USD kalır. Bunlar liste/başlangıç fiyatlarıdır, teklif değildir ve uygulama bunları kendiliğinden kullanmaz; arayüzden yüklenir. Gerçek TL fiyatları tedarikçi teklifi ya da Tusmec listesinden gelmelidir. Kaynak linkleri aynı dosyadaki `source_url` sütunundadır.
+- **Fiyatlar kısmen doğrulandı.**
+  - `equipment_prices.csv` içinde `price_status` sütunu her satırın durumunu gösterir (`listing_verified`, `range_source`, `derived_from_listing`, `unverified`). 4 satır kaynaklı, 4 satır (şarj istasyonu, paketleme istasyonu, reach truck, TusCore lisansı) varsayımdır. Varsayılan fiyatlar uluslararası (USD) ve Türkiye'ye uyarlanmadı.
+  - Fiyat listesi `unit_price` ve `currency` sütunlarıyla yazılır; her satır kendi para biriminde (`TRY` ya da `USD`) olabilir, aynı dosyada karışık kullanılabilir. TRY satırları girilen kurla USD'ye çevrilir, kur yoksa açık bir hata verilir. EUR henüz desteklenmiyor. Eski biçim (`unit_price_usd` / `unit_price_try`) da çalışır.
+  - `backend/data/turkiye_fiyat_sablonu.csv` boş şablondur. `backend/data/turkiye_fiyat_listesi.csv` web sayfalarından alınan 3 TL fiyatı içerir: palet rafı (Rafex, KDV belirtilmemiş), ağır AMR (Akinoid, KDV dahil mi belli değil) ve paketleme istasyonu (Ares, KDV hariç); diğer satırlar USD kalır.
+  - Bunlar liste/başlangıç fiyatlarıdır, teklif değildir ve uygulama bunları kendiliğinden kullanmaz; arayüzden yüklenir. Gerçek TL fiyatları tedarikçi teklifi ya da Tusmec listesinden gelmelidir. Kaynak linkleri aynı dosyadaki `source_url` sütunundadır.
+  - **İşçilik:** yıllık operatör maliyeti 14.500 USD varsayılır (kaynaksız varsayım, kurdan bağımsız). Karşılaştırma için: 2026 asgari ücretin işveren maliyeti yıllık 482.568 TL'dir (PwC Türkiye) ve 45 TL/USD kurunda yaklaşık 10.700 USD eder; varsayım bunun üstündedir. Gerçek değer Tusmec'ten alınmalıdır.
+  - **Güvenlik:** sunucu yalnızca `localhost` kaynaklı tarayıcı isteklerine izin verir (başka adresler için `CORS_ORIGINS` ortam değişkeni, virgülle ayrılmış liste). Yüklenen dosyalar en fazla 10 MB olabilir.
 - **Simülasyon modeli basit:** kabul akışında kalite kontrol ve tasnif yok, konveyör sabit gecikmeyle modellenir, operatörler simülasyonda kaynak değildir, forklift AMR'li senaryolarda dahil değildir, robot çarpışması ve şarj çevrimi modellenmez.
 - **TusCore:** gerçek API'si bilinmiyor. Araç yalnızca robot ve rota bilgisini içeren bir topoloji alanı üretir (`docs/MIMARI.md`).
 - **Kroki ve LLM yolları** gerçek kroki dosyalarıyla sınırlı denendi.
